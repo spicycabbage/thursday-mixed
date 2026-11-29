@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Tournament, formatSideNames, getRankedTeams, isSinglesEvent, isTournamentComplete, playingNowTitle, standingsHint } from '@/lib/gameLogic';
+import { Tournament, formatSideNames, getRankedTeams, isSinglesEvent, isTournamentComplete, playingNowTitle, standingRankLabel, standingsHint } from '@/lib/gameLogic';
 import PlayingTimeModal from '@/components/matches/PlayingTimeModal';
 
 interface TeamStandingsPanelProps {
@@ -41,7 +41,7 @@ export default function TeamStandingsPanel({
           const rowClass = `team-standings-row ${team.rank === 1 ? 'team-standings-row-leader' : ''}${onTeamSelect ? ' team-standings-row-clickable' : ''}`;
           const rowContent = (
             <>
-              <div className="team-standings-rank">{team.rank}</div>
+              <div className="team-standings-rank">{standingRankLabel(team.rank)}</div>
               <div className="team-standings-badge">{team.label}</div>
               {!compact ? (
                 <div className="team-standings-players min-w-0">

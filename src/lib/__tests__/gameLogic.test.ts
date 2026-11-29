@@ -204,33 +204,66 @@ describe('Game Logic', () => {
   });
 
   describe('buildRoundMatchups', () => {
-    function assertRoundRobin(teamCount = 6) {
+    function assertRoundRobin(teamCount = 6, meetings = 1) {
       const rounds = buildRoundMatchups(teamCount);
-      const pairings = new Set();
-      const games = new Map();
+      const pairings = new Map<string, number>();
+      const games = new Map<number, number>();
 
       rounds.forEach((round) => {
         expect(round.length).toBeGreaterThan(0);
         expect(round.length).toBeLessThanOrEqual(courtCountForTeams(teamCount));
-        const playing = new Set();
+        const playing = new Set<number>();
         round.forEach((match) => {
           expect(playing.has(match.teamA)).toBe(false);
           expect(playing.has(match.teamB)).toBe(false);
           playing.add(match.teamA);
           playing.add(match.teamB);
           const key = [match.teamA, match.teamB].sort().join('-');
-          expect(pairings.has(key)).toBe(false);
-          pairings.add(key);
+          pairings.set(key, (pairings.get(key) ?? 0) + 1);
           games.set(match.teamA, (games.get(match.teamA) ?? 0) + 1);
           games.set(match.teamB, (games.get(match.teamB) ?? 0) + 1);
         });
       });
 
-      expect(pairings.size).toBe(matchCountForTeams(teamCount));
+      expect(pairings.size).toBe((teamCount * (teamCount - 1)) / 2);
+      for (const count of pairings.values()) expect(count).toBe(meetings);
+      expect([...pairings.values()].reduce((sum, count) => sum + count, 0)).toBe(matchCountForTeams(teamCount));
       for (let teamId = 1; teamId <= teamCount; teamId++) {
-        expect(games.get(teamId)).toBe(teamCount - 1);
+        expect(games.get(teamId)).toBe((teamCount - 1) * meetings);
       }
     }
+
+    it('builds a 6-game round robin for 4 teams on 1 court', () => {
+      const rounds = buildRoundMatchups(4);
+      expect(courtCountForTeams(4)).toBe(1);
+      expect(rounds).toHaveLength(6);
+      expect(rounds.every((round) => round.length === 1)).toBe(true);
+      expect(matchCountForTeams(4)).toBe(6);
+      assertRoundRobin(4);
+
+      const four = createTournament(sampleTeams.slice(0, 4));
+      expect(four.teams).toHaveLength(4);
+      expect(four.players).toHaveLength(8);
+      expect(four.matches).toHaveLength(6);
+      expect(four.courtNumbers).toEqual([1]);
+      expect(four.teams.map((team) => team.label)).toEqual(['A', 'B', 'C', 'D']);
+    });
+
+    it('builds a 20-game double round robin for 5 teams on 2 courts', () => {
+      const rounds = buildRoundMatchups(5);
+      expect(courtCountForTeams(5)).toBe(2);
+      expect(rounds).toHaveLength(10);
+      expect(rounds.every((round) => round.length === 2)).toBe(true);
+      expect(matchCountForTeams(5)).toBe(20);
+      assertRoundRobin(5, 2);
+
+      const five = createTournament(sampleTeams.slice(0, 5));
+      expect(five.teams).toHaveLength(5);
+      expect(five.players).toHaveLength(10);
+      expect(five.matches).toHaveLength(20);
+      expect(five.courtNumbers).toEqual([1, 2]);
+      expect(five.teams[4].label).toBe('E');
+    });
 
     it('keeps the 6-team schedule at 15 games and 8 rounds', () => {
       expect(buildRoundMatchups(6)).toEqual(ROUND_MATCHUPS);
@@ -255,6 +288,8 @@ describe('Game Logic', () => {
       expect(rounds.every((round) => round.length === 3)).toBe(true);
       const courts = new Set(rounds.flat().map((match) => match.court));
       expect([...courts].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+      expect(courtCountForTeams(4)).toBe(1);
+      expect(courtCountForTeams(5)).toBe(2);
       expect(courtCountForTeams(9)).toBe(3);
       expect(courtCountForTeams(6)).toBe(2);
       expect(courtCountForTeams(7)).toBe(2);
@@ -386,8 +421,8 @@ describe('Game Logic', () => {
         { player1: 'Hank', player2: 'Holly' },
         { player1: 'Ivy', player2: 'Iris' },
       ];
-      for (const count of [6, 7, 8, 9]) {
-        const regs = [...sampleTeams, ...extras.slice(0, count - 6)];
+      for (const count of [4, 5, 6, 7, 8, 9]) {
+        const regs = count <= 6 ? sampleTeams.slice(0, count) : [...sampleTeams, ...extras.slice(0, count - 6)];
         let next = createTournament(regs);
         const courts = courtCountForTeams(count);
         let guard = 0;
@@ -404,9 +439,11 @@ describe('Game Logic', () => {
           next = updateMatchScore(next, spotlight[0].id, 21, 15);
         }
         expect(isTournamentComplete(next)).toBe(true);
-        if (count === 6) {
+        if (count === 4 || count === 6) {
           expect(next.matches.filter((match) => match.stage === 'semi')).toHaveLength(2);
           expect(next.matches.filter((match) => match.stage === 'final' || match.stage === 'third')).toHaveLength(2);
+        } else {
+          expect(next.matches.every((match) => !match.stage)).toBe(true);
         }
         const roundRobin = next.matches.filter((match) => !match.stage);
         const longest = Math.max(...roundRobin.flatMap((match) => [match.streakA ?? 1, match.streakB ?? 1]));
@@ -649,6 +686,20 @@ describe('Game Logic', () => {
       ]);
     });
 
+    it('confirms the whole 4-team queue in schedule order', () => {
+      const tournament = createTournament(sampleTeams.slice(0, 4), undefined, { courtNumbers: [1] });
+      const { deferred } = getDesktopSpotlightMatches(tournament.matches, 1);
+      const cards = buildQueueCards(tournament.matches, deferred, 1);
+      expect(cards.map((card) => queuePlaceLabel(card.place))).toEqual([
+        'Confirmed Next',
+        'Confirmed Next +1',
+        'Confirmed Next +2',
+        'Confirmed Next +3',
+        'Confirmed Next +4',
+      ]);
+      expect(cards.map((card) => card.match.round)).toEqual([2, 3, 4, 5, 6]);
+    });
+
     it('numbers a match only once it is on court', () => {
       const tournament = createTournament(sampleTeams, undefined, { courtNumbers: [11, 12] });
       const playing = tournament.matches.filter((match) => match.court > 0);
@@ -693,7 +744,14 @@ describe('Game Logic', () => {
       expect(getDesktopSpotlightMatches(next.matches, 2).spotlight.map((match) => match.id)).toEqual(
         semis.map((match) => match.id)
       );
-      expect(getRankedTeams(next).map((team) => team.id)).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(getRankedTeams(next).map((team) => [team.id, team.rank])).toEqual([
+        [1, undefined],
+        [2, undefined],
+        [3, undefined],
+        [4, undefined],
+        [5, 5],
+        [6, 6],
+      ]);
     });
 
     it('ranks 1st–4th from the knockout and leaves 5th and 6th on the round robin', () => {
@@ -712,6 +770,14 @@ describe('Game Logic', () => {
       expect([third.teamAId, third.teamBId]).toEqual([4, 2]);
 
       next = updateMatchScore(next, final.id, 21, 15);
+      expect(getRankedTeams(next).map((team) => [team.id, team.rank])).toEqual([
+        [1, 1],
+        [3, 2],
+        [2, undefined],
+        [4, undefined],
+        [5, 5],
+        [6, 6],
+      ]);
       next = updateMatchScore(next, third.id, 15, 21);
 
       expect(isTournamentComplete(next)).toBe(true);
@@ -772,7 +838,17 @@ describe('Game Logic', () => {
       expect(seedTeams(tournament).map((team) => team.id).slice(0, 4)).toEqual([1, 2, 3, 5]);
     });
 
-    it('does not add a knockout for 7 teams', () => {
+    it('does not add a knockout for 5 or 7 teams', () => {
+      const five = createTournament(sampleTeams.slice(0, 5));
+      for (const match of five.matches) {
+        match.completed = true;
+        match.scoreA = 21;
+        match.scoreB = 15;
+        match.winnerTeam = 'A';
+      }
+      expect(syncPlayoffBracket(five)).toBe(false);
+      expect(five.matches.every((match) => !match.stage)).toBe(true);
+
       const seven = createTournament([...sampleTeams, { player1: 'Gina', player2: 'Grace' }]);
       for (const match of seven.matches) {
         match.completed = true;
@@ -783,6 +859,99 @@ describe('Game Logic', () => {
       expect(syncPlayoffBracket(seven)).toBe(false);
       expect(seven.matches.every((match) => !match.stage)).toBe(true);
       expect(playingNowTitle(seven.matches)).toBe('Playing Now');
+    });
+  });
+
+  describe('4-team playoffs', () => {
+    function playRoundRobin() {
+      let next = createTournament(sampleTeams.slice(0, 4));
+      const roundRobin = next.matches.filter((match) => !match.stage);
+      for (const match of roundRobin) {
+        const lowIsA = match.teamAId < match.teamBId;
+        next = updateMatchScore(next, match.id, lowIsA ? 21 : 15, lowIsA ? 15 : 21);
+      }
+      return next;
+    }
+
+    it('opens semis one court at a time, then a final and a 3rd-place match', () => {
+      const next = playRoundRobin();
+      const semis = next.matches.filter((match) => match.stage === 'semi').sort((a, b) => a.id - b.id);
+
+      expect(next.matches.filter((match) => !match.stage)).toHaveLength(6);
+      expect(semis.map((match) => [match.teamAId, match.teamBId])).toEqual([
+        [1, 4],
+        [2, 3],
+      ]);
+      expect(playoffMatchLabel(semis[0], next.matches)).toBe('1st vs 4th');
+      expect(playoffMatchLabel(semis[1], next.matches)).toBe('2nd vs 3rd');
+      expect(playingNowTitle(next.matches)).toBe('Semifinals');
+      expect(getDesktopSpotlightMatches(next.matches, 1).spotlight.map((match) => match.id)).toEqual([semis[0].id]);
+      expect(getRankedTeams(next).map((team) => [team.id, team.rank])).toEqual([
+        [1, undefined],
+        [2, undefined],
+        [3, undefined],
+        [4, undefined],
+      ]);
+
+      let played = updateMatchScore(next, semis[0].id, 21, 15);
+      expect(played.matches.some((match) => match.stage === 'final')).toBe(false);
+      expect(getDesktopSpotlightMatches(played.matches, 1).spotlight.map((match) => match.id)).toEqual([semis[1].id]);
+
+      played = updateMatchScore(played, semis[1].id, 15, 21);
+      expect(playingNowTitle(played.matches)).toBe('Finals');
+      expect(played.matches.some((match) => match.stage === 'final')).toBe(false);
+      const third = played.matches.find((match) => match.stage === 'third')!;
+      expect([third.teamAId, third.teamBId]).toEqual([4, 2]);
+      expect(getDesktopSpotlightMatches(played.matches, 1).spotlight.map((match) => match.id)).toEqual([third.id]);
+
+      played = updateMatchScore(played, third.id, 15, 21);
+      const final = played.matches.find((match) => match.stage === 'final')!;
+      expect([final.teamAId, final.teamBId]).toEqual([1, 3]);
+      expect(getDesktopSpotlightMatches(played.matches, 1).spotlight.map((match) => match.id)).toEqual([final.id]);
+      expect(getRankedTeams(played).map((team) => [team.id, team.rank])).toEqual([
+        [1, undefined],
+        [3, undefined],
+        [2, 3],
+        [4, 4],
+      ]);
+      played = updateMatchScore(played, final.id, 21, 15);
+      expect(isTournamentComplete(played)).toBe(true);
+      expect(getRankedTeams(played).map((team) => [team.id, team.rank])).toEqual([
+        [1, 1],
+        [3, 2],
+        [2, 3],
+        [4, 4],
+      ]);
+    });
+  });
+
+  describe('5-team head-to-head', () => {
+    it('breaks a tied head-to-head on the two meetings, and ignores a split', () => {
+      const tournament = createTournament(sampleTeams.slice(0, 5));
+      const wins = [6, 5, 4, 2, 2];
+      tournament.teams.forEach((team, index) => {
+        team.wins = wins[index];
+        team.losses = 8 - wins[index];
+        team.pointDiff = 0;
+        team.pointsFor = 100;
+      });
+      const meetings = tournament.matches.filter(
+        (match) =>
+          (match.teamAId === 4 && match.teamBId === 5) || (match.teamAId === 5 && match.teamBId === 4)
+      );
+      expect(meetings).toHaveLength(2);
+      for (const meeting of meetings) {
+        meeting.completed = true;
+        meeting.winnerTeam = meeting.teamAId === 5 ? 'A' : 'B';
+        meeting.scoreA = meeting.winnerTeam === 'A' ? 21 : 15;
+        meeting.scoreB = meeting.winnerTeam === 'A' ? 15 : 21;
+      }
+      expect(seedTeams(tournament).map((team) => team.id)).toEqual([1, 2, 3, 5, 4]);
+
+      meetings[0].winnerTeam = meetings[0].teamAId === 4 ? 'A' : 'B';
+      meetings[0].scoreA = meetings[0].winnerTeam === 'A' ? 21 : 15;
+      meetings[0].scoreB = meetings[0].winnerTeam === 'A' ? 15 : 21;
+      expect(seedTeams(tournament).map((team) => team.id)).toEqual([1, 2, 3, 4, 5]);
     });
   });
 });

@@ -6,6 +6,21 @@ export function canApplyRemoteTournament(pendingWrites: number, unsavedScoreCoun
   return pendingWrites <= 0 && unsavedScoreCount <= 0;
 }
 
+/** Phone spectators on Playing Now get sent home at the moment a tournament is finalized. */
+export function shouldReturnHomeOnFinalize(options: {
+  wasFinalized: boolean;
+  isFinalized: boolean;
+  isSpectator: boolean;
+  viewingPlayingNow: boolean;
+}): boolean {
+  return (
+    !options.wasFinalized &&
+    options.isFinalized &&
+    options.isSpectator &&
+    options.viewingPlayingNow
+  );
+}
+
 export function hasUnsavedScoreInput(options: {
   readOnly?: boolean;
   isLocked?: boolean;

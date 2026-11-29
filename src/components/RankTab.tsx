@@ -8,6 +8,7 @@ import {
   isSinglesEvent,
   isTournamentComplete,
   playingNowTitle,
+  standingRankLabel,
   standingsHint,
 } from '@/lib/gameLogic';
 import { ChartBarIcon } from '@heroicons/react/24/outline';
@@ -92,8 +93,8 @@ export default function RankTab({
               badge={team.label}
               title={
                 embedded
-                  ? `#${team.rank} ${players}`
-                  : `#${team.rank} ${singles ? 'Player' : 'Team'} ${team.label}`
+                  ? `#${standingRankLabel(team.rank)} ${players}`
+                  : `#${standingRankLabel(team.rank)} ${singles ? 'Player' : 'Team'} ${team.label}`
               }
               subtitle={embedded ? undefined : players}
               record={`${team.wins}-${team.losses}`}
@@ -112,7 +113,7 @@ export default function RankTab({
             {rankedPlayers.map((player) => (
               <RankEntry
                 key={player.id}
-                badge={`${player.rank}`}
+                badge={standingRankLabel(player.rank)}
                 title={player.name}
                 subtitle={`Team ${tournament.teams.find((t) => t.id === player.teamId)?.label}`}
                 record={`${player.wins}-${player.losses}`}

@@ -542,6 +542,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+    height: 2.5rem;
+    min-height: 2.5rem;
   }
 
   .tournament-header-actions {
@@ -1100,6 +1102,14 @@ input[type="number"]::-webkit-inner-spin-button {
   max-height: calc(100dvh - max(env(safe-area-inset-top), 1rem) - max(env(safe-area-inset-bottom), 1rem));
 }
 
+.tournament-frame-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .tournament-tab-scroll {
   @apply flex-1 min-h-0 overflow-y-auto overflow-x-hidden;
   scrollbar-gutter: stable;
@@ -1475,8 +1485,16 @@ input[type="number"]::-webkit-inner-spin-button {
     align-items: start;
   }
 
+  .matches-spotlight-grid-1 {
+    grid-template-columns: 1fr;
+  }
+
   .matches-spotlight-grid-3 {
     grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .matches-desktop-spotlight > .matches-spotlight-grid-1 {
+    width: min(100%, 32rem);
   }
 
   .matches-desktop-spotlight > .matches-spotlight-grid-3 {
@@ -2745,13 +2763,61 @@ input[type="number"]::-webkit-inner-spin-button {
   color: #111827;
 }
 
-.spectator-event {
+.tournament-switcher-slot {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  max-height: 2.25rem;
+  overflow: hidden;
+}
+
+.tournament-switcher-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.75rem;
+  font-size: 0.95rem;
   font-weight: 800;
-  letter-spacing: 0.025em;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: #1e3a8a;
+}
+
+.tournament-switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.tournament-switcher::-webkit-scrollbar {
+  display: none;
+  height: 0;
+}
+
+.tournament-switcher-tab {
+  flex: 0 0 auto;
+  border: 2px solid #1e3a8a;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #1e3a8a;
+  font-weight: 800;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  padding: 0.3rem 0.7rem;
+  white-space: nowrap;
+}
+
+.tournament-switcher-tab-active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
 }
 
 .spectator-nav {
@@ -2970,7 +3036,7 @@ input[type="number"]::-webkit-inner-spin-button {
   border-radius: 0.75rem;
   padding: 1.25rem 1.5rem;
   background: #f9fafb;
-  text-align: left;
+  text-align: center;
 }
 
 .resting-court-title {

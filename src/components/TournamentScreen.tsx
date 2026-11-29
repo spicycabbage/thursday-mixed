@@ -1,36 +1,22 @@
 'use client';
 
-import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Tournament, updateMatchScore, requeueMatch, startTournament, isTournamentComplete, getTournamentRoundCount, getTeamLabel, playoffMatchLabel } from '@/lib/gameLogic';
+import { useRouter } from 'next/navigation';
+import { Tournament, updateMatchScore, requeueMatch, startTournament, isTournamentComplete, getTournamentRoundCount, getTeamLabel, playoffMatchLabel, eventTabTitle } from '@/lib/gameLogic';
 import { subscribeLiveTournament } from '@/lib/liveUpdates';
-import { readCachedTournament, writeCachedTournament } from '@/lib/tournamentCache';
-import { canApplyRemoteTournament, TOURNAMENT_LIVE_REFRESH_MS, TOURNAMENT_REFRESH_MS } from '@/lib/tournamentSync';
+import { forgetOpenTournament, readCachedTournament, writeCachedTournament } from '@/lib/tournamentCache';
+import { canApplyRemoteTournament, shouldReturnHomeOnFinalize, TOURNAMENT_LIVE_REFRESH_MS, TOURNAMENT_REFRESH_MS } from '@/lib/tournamentSync';
 import { PageLoading, PageShell } from '@/components/PageShell';
-import TournamentHeader from '@/components/TournamentHeader';
 import PlayersTab from '@/components/PlayersTab';
 import PlayerListEditor from '@/components/PlayerListEditor';
 import MatchesTab from '@/components/MatchesTab';
 import RankTab from '@/components/RankTab';
 import SpectatorView from '@/components/spectator/SpectatorView';
+import { publishTournamentChrome, setTournamentEditHandler } from '@/lib/tournamentChrome';
+import { useTabletLayout } from '@/lib/useTabletLayout';
 
 type TabType = 'players' | 'matches' | 'rank';
-
-const TABLET_QUERY = '(min-width: 768px) and (min-height: 600px)';
-
-function subscribeTabletLayout(onChange: () => void) {
-  const media = window.matchMedia(TABLET_QUERY);
-  media.addEventListener('change', onChange);
-  return () => media.removeEventListener('change', onChange);
-}
-
-function getTabletLayoutSnapshot(): boolean | null {
-  return window.matchMedia(TABLET_QUERY).matches;
-}
-
-function getTabletLayoutServerSnapshot(): boolean | null {
-  return null;
-}
 
 export default function TournamentScreen({
   id,
@@ -40,6 +26,18 @@ export default function TournamentScreen({
   initialTournament: Tournament | null;
 }) {
   const [tournament, setTournament] = useState<Tournament | null>(initialTournament);
+  const [seenId, setSeenId] = useState(id);
+
+  useEffect(() => {
+    if (!tournament) return;
+    document.title = eventTabTitle(tournament);
+  }, [tournament]);
+
+  useEffect(() => {
+    return () => {
+      document.title = 'Saturday Mixed';
+    };
+  }, []);
   const [activeTab, setActiveTab] = useState<TabType>(
     initialTournament && isTournamentComplete(initialTournament) ? 'rank' : 'matches'
   );
@@ -48,30 +46,83 @@ export default function TournamentScreen({
   const [showPlayersModal, setShowPlayersModal] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [starting, setStarting] = useState(false);
-  const tabletLayout = useSyncExternalStore(
-    subscribeTabletLayout,
-    getTabletLayoutSnapshot,
-    getTabletLayoutServerSnapshot,
-  );
+  const tabletLayout = useTabletLayout();
+  const router = useRouter();
+  if (id !== seenId) {
+    setSeenId(id);
+    setTournament(initialTournament);
+    setLoading(!initialTournament);
+    setActiveTab(initialTournament && isTournamentComplete(initialTournament) ? 'rank' : 'matches');
+    setShowPlayersModal(false);
+  }
   const latestTournamentRef = useRef<Tournament | null>(null);
   const pendingWritesRef = useRef(0);
   const unsavedScoreIdsRef = useRef(new Set<number>());
   const refreshFromServerRef = useRef<() => Promise<void>>(async () => {});
   const realtimeLiveRef = useRef(false);
   const lastServerSyncRef = useRef(0);
+  const tabletLayoutRef = useRef(tabletLayout);
+  const spectatorPlayingRef = useRef(true);
+  const leftForFinalizeRef = useRef(false);
+  const maybeLeaveRef = useRef<(isFinalized: boolean) => boolean>(() => false);
+  const applyRemoteRef = useRef<(tournament: Tournament) => void>(() => {});
+  tabletLayoutRef.current = tabletLayout;
+  if (id !== seenId) {
+    leftForFinalizeRef.current = false;
+    spectatorPlayingRef.current = true;
+    latestTournamentRef.current = initialTournament;
+  }
+
+  maybeLeaveRef.current = (isFinalized: boolean) => {
+    if (leftForFinalizeRef.current) return true;
+    if (!shouldReturnHomeOnFinalize({
+      wasFinalized: !!latestTournamentRef.current?.isFinalized,
+      isFinalized,
+      isSpectator: tabletLayoutRef.current === false,
+      viewingPlayingNow: spectatorPlayingRef.current,
+    })) {
+      return false;
+    }
+    leftForFinalizeRef.current = true;
+    forgetOpenTournament(id);
+    router.replace('/');
+    return true;
+  };
 
   useEffect(() => {
     latestTournamentRef.current = tournament;
   }, [tournament]);
 
+  useEffect(() => {
+    if (!tournament) return;
+    const isPlayersEditable = !tournament.matches.some((match) => match.completed);
+    const editTitle = tournament.isFinalized
+      ? 'Tournament finalized'
+      : !isPlayersEditable
+        ? 'Teams locked after first score'
+        : 'Edit players';
+    publishTournamentChrome({
+      id: tournament.id,
+      name: tournament.name ?? '',
+      eventType: tournament.eventType ?? 'XD',
+      date: tournament.date,
+      editTitle,
+    });
+    setTournamentEditHandler(() => setShowPlayersModal(true));
+    return () => setTournamentEditHandler(null);
+  }, [tournament]);
+
   const applyRemoteTournament = (serverTournament: Tournament) => {
+    if (maybeLeaveRef.current(!!serverTournament.isFinalized)) return;
     if (!canApplyRemoteTournament(pendingWritesRef.current, unsavedScoreIdsRef.current.size)) {
       return;
     }
     try { localStorage.setItem('currentTournament', JSON.stringify(serverTournament)); } catch {}
     writeCachedTournament(serverTournament);
+    latestTournamentRef.current = serverTournament;
     setTournament(serverTournament);
   };
+  applyRemoteRef.current = applyRemoteTournament;
 
   refreshFromServerRef.current = async () => {
     try {
@@ -180,14 +231,22 @@ export default function TournamentScreen({
 
         if (!parsedTournament) parsedTournament = cachedTournament;
         if (cancelled) return;
-        if (parsedTournament) setTournament(parsedTournament);
+        if (parsedTournament) {
+          latestTournamentRef.current = parsedTournament;
+          setTournament(parsedTournament);
+        }
       }
 
       if (parsedTournament) {
+        latestTournamentRef.current = parsedTournament;
         unsubscribe = subscribeLiveTournament(parsedTournament.id, {
           onSync: (serverTournament) => {
             lastServerSyncRef.current = Date.now();
-            applyRemoteTournament(serverTournament);
+            applyRemoteRef.current(serverTournament);
+          },
+          onFinalized: () => {
+            lastServerSyncRef.current = Date.now();
+            maybeLeaveRef.current(true);
           },
           onStatus: (live) => {
             realtimeLiveRef.current = live;
@@ -449,17 +508,17 @@ export default function TournamentScreen({
   }
 
   const isPlayersEditable = !tournament.matches.some((m) => m.completed);
-  const playersEditTitle = tournament.isFinalized
-    ? 'Tournament finalized'
-    : !isPlayersEditable
-      ? 'Teams locked after first score'
-      : 'Edit players';
 
   if (!tabletLayout) {
     return (
       <PageShell className="page-shell-tournament page-shell-spectator relative !min-h-0">
         <div className="tournament-shell">
-          <SpectatorView tournament={tournament} />
+          <SpectatorView
+            tournament={tournament}
+            onViewingPlayingNow={(viewing) => {
+              spectatorPlayingRef.current = viewing;
+            }}
+          />
         </div>
         {toast && (
           <div className="absolute left-1/2 -translate-x-1/2 bottom-6 bg-black text-white px-4 py-2 rounded-lg text-sm shadow-lg animate-fade-in-out">
@@ -471,18 +530,7 @@ export default function TournamentScreen({
   }
 
   return (
-    <PageShell className="page-shell-tournament relative !min-h-0">
-      <div className="tournament-shell">
-        <TournamentHeader
-          date={tournament.date}
-          name={tournament.name}
-          eventType={tournament.eventType}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          onEditPlayers={() => setShowPlayersModal(true)}
-          editPlayersTitle={playersEditTitle}
-        />
-
+    <>
         <div className="tournament-tab-scroll">
           <div className="tournament-tab-stack">
             <div
@@ -526,7 +574,6 @@ export default function TournamentScreen({
             </div>
           </div>
         </div>
-      </div>
 
       {showPlayersModal && (
         <div
@@ -576,6 +623,6 @@ export default function TournamentScreen({
           {toast}
         </div>
       )}
-    </PageShell>
+    </>
   );
 }

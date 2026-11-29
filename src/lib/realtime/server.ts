@@ -18,7 +18,8 @@ function broadcastConfig(): { endpoint: string; key: string } | null {
 export async function broadcastTournamentUpdate(
   tournamentId: string,
   tournament: unknown,
-  update?: Omit<ScoreToastPayload, 'ts'>
+  update?: Omit<ScoreToastPayload, 'ts'>,
+  options?: { finalized?: boolean }
 ): Promise<void> {
   const config = broadcastConfig();
   if (!config) return;
@@ -27,6 +28,9 @@ export async function broadcastTournamentUpdate(
   const messages: BroadcastMessage[] = [{ topic, event: 'tournament:sync', payload: tournament }];
   if (update) {
     messages.push({ topic, event: 'toast:score', payload: { ...update, ts: Date.now() } });
+  }
+  if (options?.finalized) {
+    messages.push({ topic, event: 'tournament:finalized', payload: { id: tournamentId, ts: Date.now() } });
   }
 
   try {

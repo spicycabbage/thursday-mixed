@@ -26,6 +26,7 @@ export function subscribeToTournament(
   handlers: {
     onSync: (tournament: Tournament) => void;
     onToast?: (payload: ScoreToastPayload) => void;
+    onFinalized?: () => void;
     onStatus?: (live: boolean) => void;
   }
 ): () => void {
@@ -45,6 +46,9 @@ export function subscribeToTournament(
       if (payload && typeof payload === 'object') {
         handlers.onToast?.(payload as ScoreToastPayload);
       }
+    })
+    .on('broadcast', { event: 'tournament:finalized' }, () => {
+      handlers.onFinalized?.();
     })
     .subscribe((status) => {
       handlers.onStatus?.(status === 'SUBSCRIBED');

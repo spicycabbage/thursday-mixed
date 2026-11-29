@@ -7,6 +7,7 @@ import type { ScoreToastPayload } from '@/lib/realtime/server';
 type LiveUpdateHandlers = {
   onSync: (tournament: Tournament) => void;
   onToast?: (payload: ScoreToastPayload) => void;
+  onFinalized?: () => void;
   onStatus?: (live: boolean) => void;
 };
 

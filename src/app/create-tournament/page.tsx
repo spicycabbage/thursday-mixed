@@ -29,6 +29,43 @@ interface TeamInput {
   player2: string;
 }
 
+function entryScheduleLabel(count: TeamCount): string {
+  switch (count) {
+    case 4:
+      return '6 + playoffs';
+    case 6:
+      return '15 + playoffs';
+    case 5:
+    case 7:
+    case 8:
+    case 9:
+      return `${matchCountForTeams(count)} games`;
+    default: {
+      const unexpected: never = count;
+      return unexpected;
+    }
+  }
+}
+
+function entryScheduleDetail(teamCount: TeamCount): string {
+  switch (teamCount) {
+    case 4:
+      return '6 round-robin games, then semifinals (1st vs 4th, 2nd vs 3rd) and finals, on 1 court.';
+    case 5:
+      return 'Each matchup twice (20 games), round robin on 2 courts.';
+    case 6:
+      return '15 round-robin games, then semifinals (1st vs 4th, 2nd vs 3rd) and finals, on 2 courts.';
+    case 7:
+    case 8:
+    case 9:
+      return `${matchCountForTeams(teamCount)} games, round robin on ${courtCountForTeams(teamCount)} courts.`;
+    default: {
+      const unexpected: never = teamCount;
+      return unexpected;
+    }
+  }
+}
+
 export default function CreateTournamentPage() {
   const router = useRouter();
   const [tournamentDate, setTournamentDate] = useState('');
@@ -328,7 +365,7 @@ export default function CreateTournamentPage() {
           <div className="registration-toolbar-inner">
             <div>
               <label className="app-label mb-1">{singles ? 'Players' : 'Teams'}</label>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {TEAM_COUNTS.map((count) => (
                   <button
                     key={count}
@@ -348,7 +385,7 @@ export default function CreateTournamentPage() {
                         teamCount === count ? 'text-blue-100' : 'text-slate-700'
                       }`}
                     >
-                      {count === 6 ? '15 + playoffs' : `${matchCountForTeams(count)} games`}
+                      {entryScheduleLabel(count)}
                     </span>
                   </button>
                 ))}
@@ -396,9 +433,7 @@ export default function CreateTournamentPage() {
           <p className="page-subtitle text-center mb-4 md:text-left md:mb-6">
             Register {teamCount} {entryNouns} (A–{lastLabel})
             {singles ? '' : ', 2 players each'}.{' '}
-            {teamCount === 6
-              ? '15 round-robin games, then semifinals (1st vs 4th, 2nd vs 3rd) and finals, on 2 courts.'
-              : `${matchCountForTeams(teamCount)} games, round robin on ${courtCountForTeams(teamCount)} courts.`}
+            {entryScheduleDetail(teamCount)}
           </p>
 
           <div className="registration-teams-grid">

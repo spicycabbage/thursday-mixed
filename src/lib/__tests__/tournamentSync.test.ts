@@ -1,4 +1,9 @@
-import { canApplyRemoteTournament, hasUnsavedScoreInput, TOURNAMENT_REFRESH_MS } from '../tournamentSync';
+import {
+  canApplyRemoteTournament,
+  hasUnsavedScoreInput,
+  shouldReturnHomeOnFinalize,
+  TOURNAMENT_REFRESH_MS,
+} from '../tournamentSync';
 
 describe('tournament sync safety net', () => {
   it('refreshes every few seconds', () => {
@@ -11,6 +16,39 @@ describe('tournament sync safety net', () => {
     expect(canApplyRemoteTournament(1, 0)).toBe(false);
     expect(canApplyRemoteTournament(0, 1)).toBe(false);
     expect(canApplyRemoteTournament(2, 3)).toBe(false);
+  });
+
+  it('sends a phone spectator home only when finalize lands while they are on Playing Now', () => {
+    expect(shouldReturnHomeOnFinalize({
+      wasFinalized: false,
+      isFinalized: true,
+      isSpectator: true,
+      viewingPlayingNow: true,
+    })).toBe(true);
+    expect(shouldReturnHomeOnFinalize({
+      wasFinalized: false,
+      isFinalized: true,
+      isSpectator: true,
+      viewingPlayingNow: false,
+    })).toBe(false);
+    expect(shouldReturnHomeOnFinalize({
+      wasFinalized: false,
+      isFinalized: true,
+      isSpectator: false,
+      viewingPlayingNow: true,
+    })).toBe(false);
+    expect(shouldReturnHomeOnFinalize({
+      wasFinalized: true,
+      isFinalized: true,
+      isSpectator: true,
+      viewingPlayingNow: true,
+    })).toBe(false);
+    expect(shouldReturnHomeOnFinalize({
+      wasFinalized: false,
+      isFinalized: false,
+      isSpectator: true,
+      viewingPlayingNow: true,
+    })).toBe(false);
   });
 
   it('treats draft score inputs and edit mode as unsaved, and ignores read-only cards', () => {

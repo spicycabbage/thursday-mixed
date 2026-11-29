@@ -13,7 +13,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
     if (!updated) {
       return NextResponse.json({ error: 'Tournament not found' }, { status: 404 });
     }
-    after(() => broadcastTournamentUpdate(id, updated));
+    after(() => broadcastTournamentUpdate(id, updated, undefined, { finalized: true }));
     return NextResponse.json(updated);
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 });

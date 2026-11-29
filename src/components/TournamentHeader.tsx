@@ -1,87 +1,71 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 import { PencilIcon } from '@heroicons/react/24/outline';
+import OpenTournamentSwitcher, { getOpenTournaments, getOpenTournamentsServer, subscribeOpenTournaments } from '@/components/OpenTournamentSwitcher';
+import {
+  getTournamentChromeServerSnapshot,
+  getTournamentChromeSnapshot,
+  runTournamentEdit,
+  subscribeTournamentChrome,
+} from '@/lib/tournamentChrome';
 
-interface TournamentHeaderProps {
-  date: string;
-  name?: string;
-  eventType?: string;
-  activeTab: 'players' | 'matches' | 'rank';
-  onTabChange: (tab: 'players' | 'matches' | 'rank') => void;
-  onEditPlayers?: () => void;
-  editPlayersDisabled?: boolean;
-  editPlayersTitle?: string;
+function tournamentIdFromPath(pathname: string): string {
+  const parts = pathname.split('/').filter(Boolean);
+  return parts[0] === 'tournament' ? parts[1] ?? '' : '';
 }
 
-export default function TournamentHeader({
-  date,
-  name,
-  eventType,
-  activeTab,
-  onTabChange,
-  onEditPlayers,
-  editPlayersDisabled = false,
-  editPlayersTitle = 'Edit players',
-}: TournamentHeaderProps) {
-  const formatDate = (dateString: string) => {
-    const [y, m, d] = dateString.split('-').map(Number);
-    const middayUtc = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
-    return middayUtc.toLocaleDateString('en-US', {
-      timeZone: 'America/Los_Angeles',
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  };
+function formatDate(dateString: string) {
+  const [y, m, d] = dateString.split('-').map(Number);
+  const middayUtc = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
+  return middayUtc.toLocaleDateString('en-US', {
+    timeZone: 'America/Los_Angeles',
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
 
-  const tabClass = (tab: 'players' | 'matches' | 'rank') =>
-    `flex-1 py-3 text-center font-semibold transition-colors border-b-2 ${
-      activeTab === tab
-        ? 'bg-blue-600 text-white border-blue-600'
-        : 'bg-gray-200 text-gray-900 border-transparent hover:bg-gray-300'
-    }`;
+export default function TournamentHeader() {
+  const pathname = usePathname();
+  const id = tournamentIdFromPath(pathname);
+  const chrome = useSyncExternalStore(
+    subscribeTournamentChrome,
+    getTournamentChromeSnapshot,
+    getTournamentChromeServerSnapshot
+  );
+  const open = useSyncExternalStore(subscribeOpenTournaments, getOpenTournaments, getOpenTournamentsServer);
+  const meta = chrome.metas.get(id);
+  const listed = open.find((item) => item.id === id);
+  const name = meta?.name ?? listed?.name ?? '';
+  const eventType = meta?.eventType ?? listed?.eventType ?? 'XD';
+  const date = meta?.date || listed?.date || '';
+  const editTitle = meta?.editTitle ?? 'Edit players';
 
   return (
     <div className="shrink-0 border-b border-gray-300">
       <div className="tournament-header-bar px-4 py-2.5 border-b border-gray-300 bg-white">
         <div className="min-w-0 w-full">
-          <div className="text-xs font-extrabold tracking-wide text-blue-800">
-            {eventType || 'XD'}
-            {name?.trim() ? ` · ${name.trim()}` : ''}
-          </div>
+          <OpenTournamentSwitcher tournament={{ id, name, eventType }} />
           <div className="tournament-header-date-row">
             <div className="text-2xl text-gray-900 font-bold tournament-header-date">
-              {formatDate(date)}
+              {date ? formatDate(date) : '\u00a0'}
             </div>
             <div className="tournament-header-actions">
-              {onEditPlayers && (
-                <button
-                  type="button"
-                  onClick={onEditPlayers}
-                  disabled={editPlayersDisabled}
-                  className="tournament-header-edit-btn hidden md:flex"
-                  title={editPlayersTitle}
-                  aria-label={editPlayersTitle}
-                >
-                  <PencilIcon className="w-5 h-5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={runTournamentEdit}
+                className="tournament-header-edit-btn hidden md:flex"
+                title={editTitle}
+                aria-label={editTitle}
+              >
+                <PencilIcon className="w-5 h-5" />
+              </button>
             </div>
           </div>
         </div>
-      </div>
-
-      <div className="tournament-tab-nav flex bg-white">
-        <button type="button" onClick={() => onTabChange('players')} className={tabClass('players')}>
-          Players
-        </button>
-        <button type="button" onClick={() => onTabChange('matches')} className={tabClass('matches')}>
-          Matches
-        </button>
-        <button type="button" onClick={() => onTabChange('rank')} className={tabClass('rank')}>
-          Rank
-        </button>
       </div>
     </div>
   );

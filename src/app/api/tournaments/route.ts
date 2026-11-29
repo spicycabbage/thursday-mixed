@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     await ensureTournamentMeta();
     const { teams, date, name, eventType, courtNumbers: rawCourtNumbers } = await req.json();
     if (!Array.isArray(teams) || !isTeamCount(teams.length)) {
-      return NextResponse.json({ error: 'Invalid input: need 6, 7, 8, or 9 entries' }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid input: need 4, 5, 6, 7, 8, or 9 entries' }, { status: 400 });
     }
     const trimmedName = typeof name === 'string' ? name.trim() : '';
     if (trimmedName.length > 40) {

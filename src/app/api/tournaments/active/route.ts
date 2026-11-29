@@ -4,14 +4,15 @@ import { eventTypeOf } from '@/lib/gameLogic';
 
 export async function GET() {
   try {
-    const rows = await sql<{ id: string; name: string; event_type: string }[]>`
-      select id, name, event_type from tournaments
+    const rows = await sql<{ id: string; name: string; event_type: string; date: string }[]>`
+      select id, name, event_type, date from tournaments
       where is_finalized = false
       order by created_at desc`;
     const tournaments = rows.map((row) => ({
       id: row.id,
       name: row.name ?? '',
       eventType: eventTypeOf(row.event_type),
+      date: row.date,
     }));
     return NextResponse.json({
       active: tournaments.length > 0,

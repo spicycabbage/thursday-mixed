@@ -1,5 +1,5 @@
 export const TEAM_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const;
-export const TEAM_COUNTS = [6, 7, 8, 9] as const;
+export const TEAM_COUNTS = [4, 5, 6, 7, 8, 9] as const;
 export const NUM_TEAMS = 6;
 export const NUM_PLAYERS = 12;
 export const NUM_ROUNDS = 8;
@@ -56,7 +56,7 @@ export interface Match {
   startedAt?: string;
   /** Set the first time a score is submitted for a match that had started. */
   endedAt?: string;
-  /** Absent on round-robin matches. Set for the 6-team knockout. */
+  /** Absent on round-robin matches. Set for the 4- and 6-team knockout. */
   stage?: PlayoffStage;
 }
 
@@ -100,6 +100,12 @@ export function eventTypeOf(value: string | null | undefined): EventType {
   return value && isEventType(value) ? value : 'XD';
 }
 
+export function eventTabTitle(tournament: { name?: string | null; eventType?: string | null }): string {
+  const name = tournament.name?.trim();
+  if (name) return name;
+  return EVENT_TYPE_LABELS[eventTypeOf(tournament.eventType)];
+}
+
 export interface Tournament {
   id: string;
   name: string;
@@ -126,7 +132,9 @@ export function isTeamCount(value: number): value is TeamCount {
 }
 
 export function courtCountForTeams(teamCount: number): number {
-  return teamCount === 9 ? 3 : 2;
+  if (teamCount === 4) return 1;
+  if (teamCount === 9) return 3;
+  return 2;
 }
 
 
@@ -294,9 +302,10 @@ export function relabelCourtNumbers(tournament: Tournament, nextNumbers: number[
 
 export function matchCountForTeams(teamCount: number): number {
   if (!isTeamCount(teamCount)) {
-    throw new Error('Tournament must have 6, 7, 8, or 9 teams');
+    throw new Error('Tournament must have 4, 5, 6, 7, 8, or 9 teams');
   }
-  return (teamCount * (teamCount - 1)) / 2;
+  const once = (teamCount * (teamCount - 1)) / 2;
+  return teamCount === 5 ? once * 2 : once;
 }
 
 export function getTournamentRoundCount(matches: { round: number }[]): number {
@@ -383,11 +392,27 @@ export const ROUND_MATCHUPS: CourtMatchup[][] = [
   [{ teamA: 3, teamB: 5, court: 1 }],
 ];
 
+function doubledCircle(teamCount: number): CourtMatchup[][] {
+  const first = packOntoCourts(circlePairings(teamCount), courtCountForTeams(teamCount));
+  const second = first.map((round) =>
+    round.map((match) => ({
+      teamA: match.teamB,
+      teamB: match.teamA,
+      court: match.court,
+    }))
+  );
+  return [...first, ...second];
+}
+
 export function buildRoundMatchups(teamCount: number): CourtMatchup[][] {
   if (!isTeamCount(teamCount)) {
-    throw new Error('Tournament must have 6, 7, 8, or 9 teams');
+    throw new Error('Tournament must have 4, 5, 6, 7, 8, or 9 teams');
   }
   switch (teamCount) {
+    case 4:
+      return packOntoCourts(circlePairings(teamCount), courtCountForTeams(teamCount));
+    case 5:
+      return doubledCircle(teamCount);
     case 6:
       return ROUND_MATCHUPS;
     case 7:
@@ -535,7 +560,7 @@ export function createTournament(
 
   const teamCount = teamRegistrations.length;
   if (!isTeamCount(teamCount)) {
-    throw new Error('Tournament must have 6, 7, 8, or 9 teams');
+    throw new Error('Tournament must have 4, 5, 6, 7, 8, or 9 teams');
   }
 
   const matches: Match[] = [];
@@ -792,6 +817,18 @@ function compareRank(a: number[], b: number[]): number {
   return 0;
 }
 
+function compareSchedule(a: Match, b: Match): number {
+  const requeueDelta = Number(isRequeued(a)) - Number(isRequeued(b));
+  if (requeueDelta !== 0) return requeueDelta;
+  if (a.round !== b.round) return a.round - b.round;
+  return matchQueueRank(a) - matchQueueRank(b) || a.id - b.id;
+}
+
+function pickScheduledMatch(pool: Match[]): Match | null {
+  if (pool.length === 0) return null;
+  return pool.slice().sort(compareSchedule)[0] ?? null;
+}
+
 function pickNextMatch(pool: Match[], matches: Match[]): Match | null {
   const normal = pool.filter((match) => !isRequeued(match));
   const primary = normal.length > 0 ? normal : pool;
@@ -868,16 +905,20 @@ function rankByRecord(teams: Team[]): Team[] {
 }
 
 function headToHeadWinner(matches: Match[], teamAId: number, teamBId: number): number | null {
-  const match = matches.find(
-    (item) =>
-      !item.stage &&
-      item.completed &&
-      item.winnerTeam &&
-      ((item.teamAId === teamAId && item.teamBId === teamBId) ||
-        (item.teamAId === teamBId && item.teamBId === teamAId))
-  );
-  if (!match || !match.winnerTeam) return null;
-  return match.winnerTeam === 'A' ? match.teamAId : match.teamBId;
+  let winsA = 0;
+  let winsB = 0;
+  for (const match of matches) {
+    if (match.stage || !match.completed || !match.winnerTeam) continue;
+    const paired =
+      (match.teamAId === teamAId && match.teamBId === teamBId) ||
+      (match.teamAId === teamBId && match.teamBId === teamAId);
+    if (!paired) continue;
+    const winnerId = match.winnerTeam === 'A' ? match.teamAId : match.teamBId;
+    if (winnerId === teamAId) winsA += 1;
+    else winsB += 1;
+  }
+  if (winsA === winsB) return null;
+  return winsA > winsB ? teamAId : teamBId;
 }
 
 function playoffRecord(matches: Match[], teamId: number): { wins: number; pointDiff: number; pointsFor: number } {
@@ -897,7 +938,7 @@ function playoffRecord(matches: Match[], teamId: number): { wins: number; pointD
   return { wins, pointDiff, pointsFor };
 }
 
-/** Round-robin order used to fill the 6-team bracket. Playoff games stay out of this sort. Ties break on head-to-head, then points scored, then team id. */
+/** Round-robin order used to fill the 4- and 6-team bracket. Playoff games stay out of this sort. Ties break on head-to-head, then points scored, then team id. */
 export function seedTeams(tournament: Tournament): Team[] {
   const roundRobin = tournament.matches.filter((match) => !match.stage);
   const group = (team: Team) => {
@@ -1004,13 +1045,19 @@ function ensureBracketMatch(
   return true;
 }
 
+function hasKnockout(teamCount: number): boolean {
+  return teamCount === 4 || teamCount === 6;
+}
+
 /**
- * 6-team events add a knockout once the round robin is done.
+ * 4- and 6-team events add a knockout once the round robin is done.
  * Semis are 1st vs 4th and 2nd vs 3rd. Winners play the final, losers play for 3rd.
+ * A 4-team event plays the 3rd-place match first. The final is added after that result is in.
  * Returns true when the match list or the current round changed.
  */
 export function syncPlayoffBracket(tournament: Tournament): boolean {
-  if (tournament.teams.length !== 6) {
+  const teamCount = tournament.teams.length;
+  if (!hasKnockout(teamCount)) {
     if (!tournament.matches.some((match) => match.stage)) return false;
     tournament.matches = tournament.matches.filter((match) => !match.stage);
     return true;
@@ -1018,7 +1065,7 @@ export function syncPlayoffBracket(tournament: Tournament): boolean {
 
   const roundRobin = tournament.matches.filter((match) => !match.stage);
   const roundRobinDone =
-    roundRobin.length === matchCountForTeams(6) && roundRobin.every((match) => match.completed);
+    roundRobin.length === matchCountForTeams(teamCount) && roundRobin.every((match) => match.completed);
   if (!roundRobinDone) {
     if (!tournament.matches.some((match) => match.stage)) return false;
     tournament.matches = tournament.matches.filter((match) => !match.stage);
@@ -1062,15 +1109,33 @@ export function syncPlayoffBracket(tournament: Tournament): boolean {
     tournament.matches = tournament.matches.filter((match) => match.stage !== 'final' && match.stage !== 'third');
     if (tournament.matches.length !== before) changed = true;
   } else {
-    const finalRound = semis[0].round + 1;
-    if (ensureBracketMatch(tournament, 'final', finalRound, winnerTeamId(semis[0]), winnerTeamId(semis[1]))) changed = true;
-    if (ensureBracketMatch(tournament, 'third', finalRound, loserTeamId(semis[0]), loserTeamId(semis[1]))) changed = true;
+    const medalRound = semis[0].round + 1;
+    if (teamCount === 4) {
+      if (ensureBracketMatch(tournament, 'third', medalRound, loserTeamId(semis[0]), loserTeamId(semis[1]))) changed = true;
+      const third = tournament.matches.find((match) => match.stage === 'third');
+      const bronzeDone = !!third && third.completed && (third.winnerTeam === 'A' || third.winnerTeam === 'B');
+      if (!bronzeDone) {
+        const before = tournament.matches.length;
+        tournament.matches = tournament.matches.filter((match) => match.stage !== 'final');
+        if (tournament.matches.length !== before) changed = true;
+      } else if (ensureBracketMatch(tournament, 'final', medalRound + 1, winnerTeamId(semis[0]), winnerTeamId(semis[1]))) {
+        changed = true;
+      }
+    } else {
+      if (ensureBracketMatch(tournament, 'final', medalRound, winnerTeamId(semis[0]), winnerTeamId(semis[1]))) changed = true;
+      if (ensureBracketMatch(tournament, 'third', medalRound, loserTeamId(semis[0]), loserTeamId(semis[1]))) changed = true;
+    }
   }
 
   const liveSemis = tournament.matches.filter((match) => match.stage === 'semi');
   if (liveSemis.length > 0) {
     const semisDone = liveSemis.length === 2 && liveSemis.every((match) => match.completed);
-    const nextRound = semisDone ? liveSemis[0].round + 1 : liveSemis[0].round;
+    let nextRound = semisDone ? liveSemis[0].round + 1 : liveSemis[0].round;
+    if (semisDone && teamCount === 4) {
+      const final = tournament.matches.find((match) => match.stage === 'final');
+      const third = tournament.matches.find((match) => match.stage === 'third');
+      nextRound = (final ?? third)?.round ?? nextRound;
+    }
     if (tournament.currentRound !== nextRound) {
       tournament.currentRound = nextRound;
       changed = true;
@@ -1080,9 +1145,54 @@ export function syncPlayoffBracket(tournament: Tournament): boolean {
   return changed;
 }
 
+/** Places already locked. 5th and 6th lock when the bracket starts. 1st–4th lock when their match is in. */
+function bracketPlaces(tournament: Tournament): Map<number, number> | null {
+  if (!hasKnockout(tournament.teams.length)) return null;
+  if (!tournament.matches.some((match) => match.stage === 'semi')) return null;
+
+  const places = new Map<number, number>();
+  seedTeams(tournament)
+    .slice(4)
+    .forEach((team, index) => {
+      places.set(team.id, 5 + index);
+    });
+
+  const final = tournament.matches.find((match) => match.stage === 'final' && match.completed && match.winnerTeam);
+  const third = tournament.matches.find((match) => match.stage === 'third' && match.completed && match.winnerTeam);
+  if (final) {
+    places.set(winnerTeamId(final), 1);
+    places.set(loserTeamId(final), 2);
+  }
+  if (third) {
+    places.set(winnerTeamId(third), 3);
+    places.set(loserTeamId(third), 4);
+  }
+  return places;
+}
+
+function bestOpenPlace(tournament: Tournament, teamId: number): number {
+  const final = tournament.matches.find((match) => match.stage === 'final');
+  if (final && (final.teamAId === teamId || final.teamBId === teamId)) return 1;
+  const third = tournament.matches.find((match) => match.stage === 'third');
+  if (third && (third.teamAId === teamId || third.teamBId === teamId)) return 3;
+  const semi = tournament.matches.find(
+    (match) =>
+      match.stage === 'semi' &&
+      match.completed &&
+      match.winnerTeam &&
+      (match.teamAId === teamId || match.teamBId === teamId)
+  );
+  if (semi) return winnerTeamId(semi) === teamId ? 1 : 3;
+  return 1;
+}
+
+export function standingRankLabel(rank: number | undefined): string {
+  return rank == null ? 'P' : String(rank);
+}
+
 /** Places 1–4 once the final and the 3rd-place match are both in. */
 export function playoffPlaces(tournament: Tournament): Map<number, number> | null {
-  if (tournament.teams.length !== 6) return null;
+  if (!hasKnockout(tournament.teams.length)) return null;
   const final = tournament.matches.find((match) => match.stage === 'final' && match.completed && match.winnerTeam);
   const third = tournament.matches.find((match) => match.stage === 'third' && match.completed && match.winnerTeam);
   if (!final || !third) return null;
@@ -1127,37 +1237,44 @@ export function playoffMatchLabel(match: Match, matches: Match[]): string | null
 }
 
 export function standingsHint(tournament: Tournament): string {
-  if (playoffPlaces(tournament)) return '1st–4th from the playoffs. 5th and 6th from the round robin.';
+  const fourTeam = tournament.teams.length === 4;
+  if (playoffPlaces(tournament)) {
+    return fourTeam
+      ? '1st–4th from the playoffs.'
+      : '1st–4th from the playoffs. 5th and 6th from the round robin.';
+  }
   const title = playingNowTitle(tournament.matches);
-  if (title === 'Semifinals') return 'Round robin order. Semifinals are 1st vs 4th and 2nd vs 3rd.';
-  if (title === 'Finals') return 'Winners play the final. Losers play for 3rd. 5th and 6th stay put.';
+  if (title === 'Semifinals' || title === 'Finals') {
+    return fourTeam
+      ? 'P is still in the playoffs. A number is a finished place.'
+      : 'P is still in the playoffs. 5th and 6th are set. A number is a finished place.';
+  }
   return 'Ranked by W-L, then point differential';
 }
 
 export function getRankedTeams(tournament: Tournament): Team[] {
-  const places = playoffPlaces(tournament);
-  const bracketOn = tournament.teams.length === 6 && tournament.matches.some((match) => match.stage === 'semi');
-  if (!places && !bracketOn) return rankByRecord(tournament.teams);
+  const places = bracketPlaces(tournament);
+  if (!places) return rankByRecord(tournament.teams);
 
   const seeds = seedTeams(tournament);
-  if (!places) return seeds.map((team, index) => ({ ...team, rank: index + 1 }));
-
-  const byId = new Map(seeds.map((team) => [team.id, team]));
-  const top: Team[] = [];
-  for (const place of [1, 2, 3, 4]) {
-    const id = [...places.entries()].find(([, rank]) => rank === place)?.[0];
-    const team = id == null ? undefined : byId.get(id);
-    if (team) top.push({ ...team, rank: place });
-  }
-  const rest = seeds.filter((team) => !places.has(team.id));
-  return [...top, ...rest.map((team, index) => ({ ...team, rank: 5 + index }))];
+  const seedIndex = new Map(seeds.map((team, index) => [team.id, index]));
+  return [...seeds]
+    .sort((a, b) => {
+      const left = places.get(a.id) ?? bestOpenPlace(tournament, a.id);
+      const right = places.get(b.id) ?? bestOpenPlace(tournament, b.id);
+      if (left !== right) return left - right;
+      return (seedIndex.get(a.id) ?? 0) - (seedIndex.get(b.id) ?? 0);
+    })
+    .map((team) => ({ ...team, rank: places.get(team.id) }));
 }
 
 export function getRankedPlayers(tournament: Tournament): Player[] {
-  if (playoffPlaces(tournament)) {
-    const teamRanks = new Map(getRankedTeams(tournament).map((team) => [team.id, team.rank ?? 0]));
+  if (bracketPlaces(tournament)) {
+    const teams = getRankedTeams(tournament);
+    const teamOrder = new Map(teams.map((team, index) => [team.id, index]));
+    const teamRanks = new Map(teams.map((team) => [team.id, team.rank]));
     return [...tournament.players]
-      .sort((a, b) => (teamRanks.get(a.teamId) ?? 99) - (teamRanks.get(b.teamId) ?? 99) || a.id - b.id)
+      .sort((a, b) => (teamOrder.get(a.teamId) ?? 99) - (teamOrder.get(b.teamId) ?? 99) || a.id - b.id)
       .map((player) => ({ ...player, rank: teamRanks.get(player.teamId) }));
   }
 
@@ -1258,10 +1375,10 @@ export function matchesConflictWithAny(match: Match, others: Match[]): boolean {
  * Pick up to maxSpotlight incomplete matches for the courts in use.
  * Matches already on a court stay there. An open court goes to a match that
  * shares no players with whoever is still playing. Among those, take the team
- * that has had the longest break. With 7 or more teams, a third game in a row
- * waits until another court finishes, and only goes out when no court is playing.
- * With 6 teams a third is allowed, and a fourth waits the same way. A clashing
- * match is never sent out.
+ * that has had the longest break. A third game in a row waits until another
+ * court finishes, and only goes out when no court is playing. With 6 teams a
+ * third is allowed, and a fourth waits the same way. A clashing match is never
+ * sent out.
  */
 export function getDesktopSpotlightMatches(
   matches: Match[],
@@ -1305,14 +1422,17 @@ export function getDesktopSpotlightMatches(
 
   const seated = new Set(spotlight.map((match) => match.id));
   const maxRun = maxRunFor(matches);
+  const singleCourt = maxSpotlight <= 1;
   while (spotlight.length < maxSpotlight) {
     const waiting = incomplete.filter((match) => !seated.has(match.id));
     if (waiting.length === 0) break;
     const clean = waiting.filter((match) => !matchesConflictWithAny(match, spotlight));
-    const safe = clean.filter((match) => [match.teamAId, match.teamBId].every((teamId) => nextRun(matches, teamId) <= maxRun));
+    const safe = singleCourt
+      ? clean
+      : clean.filter((match) => [match.teamAId, match.teamBId].every((teamId) => nextRun(matches, teamId) <= maxRun));
     const pool = safe.length > 0 ? safe : spotlight.length === 0 ? clean : [];
     if (pool.length === 0) break;
-    const pick = pickNextMatch(pool, matches);
+    const pick = singleCourt ? pickScheduledMatch(pool) : pickNextMatch(pool, matches);
     if (!pick) break;
     spotlight.push(pick);
     seated.add(pick.id);
@@ -1320,6 +1440,7 @@ export function getDesktopSpotlightMatches(
 
   const deferred = incomplete.filter((match) => !seated.has(match.id));
   deferred.sort((a, b) => {
+    if (singleCourt) return compareSchedule(a, b);
     const requeueDelta = Number(isRequeued(a)) - Number(isRequeued(b));
     if (requeueDelta !== 0) return requeueDelta;
     return compareRank(restRank(a, matches), restRank(b, matches));
@@ -1427,10 +1548,14 @@ export function queuePlaceExplanation(place: QueuePlace): string {
 }
 
 /**
- * The next clear matches, one per court, are locked. Anything that clashes,
- * is on a long streak, or sits further back can still be re-sorted.
+ * One court plays the schedule in order, so the whole line is locked.
+ * With more courts, the next clear match per court is locked. Anything that
+ * clashes, is on a long streak, or sits further back can still be re-sorted.
  */
 export function buildQueueCards(matches: Match[], deferred: Match[], courtCount: number): QueueCard[] {
+  if (courtCount <= 1) {
+    return deferred.map((match, offset) => ({ match, place: { kind: 'confirmed', offset } }));
+  }
   const playing = matches.filter((match) => !match.completed && match.court > 0);
   const maxRun = maxRunFor(matches);
   const limit = Math.max(courtCount, 1);

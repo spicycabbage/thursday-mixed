@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Tournament,
@@ -17,6 +17,7 @@ import {
   isSinglesEvent,
   isTournamentComplete,
   playingNowTitle,
+  eventTabTitle,
 } from '@/lib/gameLogic';
 import MatchCard from '@/components/matches/MatchCard';
 import RestingCourtCard from '@/components/matches/RestingCourtCard';
@@ -146,10 +147,27 @@ function SpectatorChampions({
   );
 }
 
-export default function SpectatorView({ tournament }: { tournament: Tournament }) {
+export default function SpectatorView({
+  tournament,
+  onViewingPlayingNow,
+}: {
+  tournament: Tournament;
+  onViewingPlayingNow?: (viewing: boolean) => void;
+}) {
   const [tab, setTab] = useState<SpectatorTab>('playing');
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [queueCard, setQueueCard] = useState<QueueCard | null>(null);
+  const onViewingPlayingNowRef = useRef(onViewingPlayingNow);
+  onViewingPlayingNowRef.current = onViewingPlayingNow;
+
+  useEffect(() => {
+    onViewingPlayingNowRef.current?.(tab === 'playing');
+  }, [tab]);
+
+  const selectTab = (next: SpectatorTab) => {
+    setTab(next);
+    onViewingPlayingNowRef.current?.(next === 'playing');
+  };
 
   const sortedMatches = useMemo(
     () => [...tournament.matches].sort((a, b) => a.id - b.id),
@@ -201,7 +219,7 @@ export default function SpectatorView({ tournament }: { tournament: Tournament }
             <SpectatorChampions
               tournament={tournament}
               podium={podium}
-              onViewStandings={() => setTab('ranking')}
+              onViewStandings={() => selectTab('ranking')}
             />
           ) : playingNow.length > 0 || openCourts.length > 0 ? (
             <div className="space-y-3">
@@ -216,7 +234,7 @@ export default function SpectatorView({ tournament }: { tournament: Tournament }
                 />
               ))}
               {openCourts.map((court) => (
-                <RestingCourtCard key={court.court} tournament={tournament} court={court} />
+                <RestingCourtCard key={court.court} court={court} />
               ))}
             </div>
           ) : (
@@ -306,10 +324,7 @@ export default function SpectatorView({ tournament }: { tournament: Tournament }
             Home
           </Link>
           <div className="spectator-date">
-            <div className="spectator-event">
-              {tournament.eventType || 'XD'}
-              {tournament.name?.trim() ? ` · ${tournament.name.trim()}` : ''}
-            </div>
+            <div className="tournament-switcher-name">{eventTabTitle(tournament)}</div>
             {formatDate(tournament.date)}
           </div>
           <span className="spectator-home-link spectator-title-balance" aria-hidden>
@@ -323,7 +338,7 @@ export default function SpectatorView({ tournament }: { tournament: Tournament }
               type="button"
               className={`spectator-tab ${tab === item.id ? 'spectator-tab-active' : ''}`}
               aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => setTab(item.id)}
+              onClick={() => selectTab(item.id)}
             >
               {item.label}
             </button>

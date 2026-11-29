@@ -161,7 +161,11 @@ export default function MatchesDesktopLayout({
             {tournamentComplete && podium.length > 0 ? (
               <WinnerCelebrationSpotlight tournament={tournament} podium={podium} />
             ) : (
-              <div className={`matches-spotlight-grid${courtCount >= 3 ? ' matches-spotlight-grid-3' : ''}`}>
+              <div
+                className={`matches-spotlight-grid${
+                  courtCount <= 1 ? ' matches-spotlight-grid-1' : courtCount >= 3 ? ' matches-spotlight-grid-3' : ''
+                }`}
+              >
                 {playingNow.map((match) => (
                   <MatchCard
                     onUnsavedScoreChange={onUnsavedScoreChange}
@@ -174,7 +178,7 @@ export default function MatchesDesktopLayout({
                   />
                 ))}
                 {openCourts.map((court) => (
-                  <RestingCourtCard key={court.court} tournament={tournament} court={court} />
+                  <RestingCourtCard key={court.court} court={court} />
                 ))}
               </div>
             )}
