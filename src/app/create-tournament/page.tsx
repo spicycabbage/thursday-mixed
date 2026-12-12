@@ -57,7 +57,7 @@ function entryScheduleDetail(teamCount: TeamCount): string {
     case 6:
       return '15 round-robin games, then semifinals (1st vs 4th, 2nd vs 3rd) and finals, on 2 courts.';
     case 8:
-      return '2 groups of 4 (12 group games), then Main Bracket (1st–4th) and Consolation Bracket (5th–8th), on 2 courts.';
+      return '2 groups of 4 (each group on its own court), then Main Bracket (1st–4th) on the 1st court and Consolation (5th–8th) on the 2nd court.';
     case 7:
     case 9:
       return `${matchCountForTeams(teamCount)} games, round robin on ${courtCountForTeams(teamCount)} courts.`;
@@ -450,7 +450,12 @@ export default function CreateTournamentPage() {
                   </span>
                   {teamCount === 8 && (
                     <span className="ml-auto text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
-                      Group {teamIndex < 4 ? 1 : 2}
+                      Group {teamIndex < 4 ? 1 : 2} · Ct{' '}
+                      {Number.isFinite(courtNumbers[teamIndex < 4 ? 0 : 1])
+                        ? courtNumbers[teamIndex < 4 ? 0 : 1]
+                        : teamIndex < 4
+                          ? 1
+                          : 2}
                     </span>
                   )}
                 </div>

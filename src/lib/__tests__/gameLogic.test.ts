@@ -294,6 +294,7 @@ describe('Game Logic', () => {
           playing.add(match.teamA);
           playing.add(match.teamB);
           expect(getTeamGroup(match.teamA)).toBe(getTeamGroup(match.teamB));
+          expect(match.court).toBe(getTeamGroup(match.teamA));
           const key = [match.teamA, match.teamB].sort((a, b) => a - b).join('-');
           expect(pairings.has(key)).toBe(false);
           pairings.add(key);
@@ -993,8 +994,8 @@ describe('Game Logic', () => {
       { player1: 'Hank', player2: 'Holly' },
     ];
 
-    function playGroupStage() {
-      let next = createTournament(eightTeams);
+    function playGroupStage(courtNumbers?: number[]) {
+      let next = createTournament(eightTeams, undefined, courtNumbers ? { courtNumbers } : undefined);
       const groupMatches = next.matches.filter((match) => !match.stage);
       for (const match of groupMatches) {
         const lowIsA = match.teamAId < match.teamBId;
@@ -1036,8 +1037,52 @@ describe('Game Logic', () => {
       ]);
     });
 
-    it('schedules Consolation Semis → Main Semis → Consolation Finals → Main Finals and locks places 1–8', () => {
-      let next = playGroupStage();
+    it('keeps Group 1 on the 1st court and Group 2 on the 2nd court even when one group finishes early', () => {
+      let tournament = createTournament(eightTeams, undefined, { courtNumbers: [11, 12] });
+
+      // Finish ALL 6 Group 1 matches before scoring any Group 2 match
+      const group1Ids = tournament.matches
+        .filter((m) => !m.stage && getTeamGroup(m.teamAId) === 1)
+        .map((m) => m.id);
+      for (const id of group1Ids) {
+        const live = tournament.matches.find((m) => m.id === id)!;
+        expect(live.court).toBe(11);
+        tournament = updateMatchScore(tournament, id, 21, 15);
+      }
+
+      // Now only Group 2 matches remain — Court 11 stays open and Group 2 stays exclusively on Court 12
+      const { spotlight, deferred } = getDesktopSpotlightMatches(tournament.matches, 2);
+      expect(spotlight).toHaveLength(1);
+      expect(getTeamGroup(spotlight[0].teamAId)).toBe(2);
+      expect(spotlight[0].court).toBe(12);
+      expect(deferred).toHaveLength(5);
+      expect(deferred.every((m) => getTeamGroup(m.teamAId) === 2 && m.court === UNASSIGNED_COURT)).toBe(true);
+      expect(restingCourts(tournament.matches, [11, 12])).toEqual([]);
+
+      // Finish remaining Group 2 matches — every single one plays on Court 12
+      const group2Ids = tournament.matches
+        .filter((m) => !m.stage && getTeamGroup(m.teamAId) === 2)
+        .map((m) => m.id);
+      for (const id of group2Ids) {
+        const live = tournament.matches.find((m) => m.id === id)!;
+        expect(live.court).toBe(12);
+        tournament = updateMatchScore(tournament, id, 21, 15);
+      }
+
+      expect(
+        tournament.matches
+          .filter((m) => !m.stage && getTeamGroup(m.teamAId) === 1)
+          .every((m) => m.court === 11)
+      ).toBe(true);
+      expect(
+        tournament.matches
+          .filter((m) => !m.stage && getTeamGroup(m.teamAId) === 2)
+          .every((m) => m.court === 12)
+      ).toBe(true);
+    });
+
+    it('keeps Main Bracket on the 1st court and Consolation Bracket on the 2nd court and locks places 1–8', () => {
+      let next = playGroupStage([11, 12]);
 
       const consSemis = next.matches
         .filter((match) => match.stage === 'consolation_semi')
@@ -1059,14 +1104,19 @@ describe('Game Logic', () => {
       expect(playoffMatchLabel(mainSemis[0], next.matches)).toBe('G1 1st vs G2 2nd');
       expect(playoffMatchLabel(mainSemis[1], next.matches)).toBe('G2 1st vs G1 2nd');
 
-      // Consolation Semis go on the 2 courts first; Main Semis wait in queue
+      // Main Semi 1 takes Court 11; Consolation Semi 1 takes Court 12; Semi 2s wait in queue
       const afterGroups = getDesktopSpotlightMatches(next.matches, 2);
-      expect(afterGroups.spotlight.map((m) => m.id)).toEqual(consSemis.map((m) => m.id));
-      expect(afterGroups.deferred.map((m) => m.id)).toEqual(mainSemis.map((m) => m.id));
+      expect(afterGroups.spotlight.map((m) => m.id)).toEqual([mainSemis[0].id, consSemis[0].id]);
+      expect(next.matches.find((m) => m.id === mainSemis[0].id)?.court).toBe(11);
+      expect(next.matches.find((m) => m.id === consSemis[0].id)?.court).toBe(12);
+      expect(afterGroups.deferred.map((m) => m.id)).toEqual([mainSemis[1].id, consSemis[1].id]);
       expect(playingNowTitle(next.matches)).toBe('Semifinals');
 
-      // Complete Consolation Semis: Team 8 upsets Team 3; Team 7 beats Team 4
+      // Consolation moves faster: complete BOTH Consolation Semis before Main Semi 1 finishes!
+      // Cons Semi 1: Team 8 upsets Team 3; Cons Semi 2: Team 7 beats Team 4
       next = updateMatchScore(next, consSemis[0].id, 15, 21);
+      expect(next.matches.find((m) => m.id === consSemis[1].id)?.court).toBe(12);
+      expect(next.matches.find((m) => m.id === mainSemis[0].id)?.court).toBe(11);
       next = updateMatchScore(next, consSemis[1].id, 21, 17);
 
       const fifth = next.matches.find((m) => m.stage === 'fifth')!;
@@ -1076,38 +1126,26 @@ describe('Game Logic', () => {
       expect(playoffMatchLabel(fifth, next.matches)).toBe('5th / 6th');
       expect(playoffMatchLabel(seventh, next.matches)).toBe('7th / 8th');
 
-      // Main Semis are now on the 2 courts; Consolation Finals wait in queue
-      const duringMainSemis = getDesktopSpotlightMatches(next.matches, 2);
-      expect(duringMainSemis.spotlight.map((m) => m.id).sort((a, b) => a - b)).toEqual(
-        mainSemis.map((m) => m.id)
-      );
-      expect(duringMainSemis.deferred.map((m) => m.id)).toEqual([fifth.id, seventh.id]);
+      // 7th/8th goes straight onto Court 12 while Main Semi 1 is still on Court 11!
+      expect(next.matches.find((m) => m.id === seventh.id)?.court).toBe(12);
+      expect(next.matches.find((m) => m.id === fifth.id)?.court).toBe(UNASSIGNED_COURT);
+      expect(next.matches.find((m) => m.id === mainSemis[0].id)?.court).toBe(11);
 
-      // Complete Main Semis: Team 1 beats Team 6; Team 2 upsets Team 5
-      next = updateMatchScore(next, mainSemis[0].id, 21, 18);
-      next = updateMatchScore(next, mainSemis[1].id, 18, 21);
-
-      const final = next.matches.find((m) => m.stage === 'final')!;
-      const third = next.matches.find((m) => m.stage === 'third')!;
-      expect([final.teamAId, final.teamBId]).toEqual([1, 2]);
-      expect([third.teamAId, third.teamBId]).toEqual([6, 5]);
-
-      // Consolation Finals are now on the 2 courts; Main Finals wait in queue
-      const duringConsFinals = getDesktopSpotlightMatches(next.matches, 2);
-      expect(duringConsFinals.spotlight.map((m) => m.id).sort((a, b) => a - b)).toEqual(
-        [fifth.id, seventh.id].sort((a, b) => a - b)
-      );
-      expect(duringConsFinals.deferred.map((m) => m.id)).toEqual([final.id, third.id]);
-      expect(playingNowTitle(next.matches)).toBe('Finals');
-
-      // Complete Consolation Finals: Team 7 wins 5th (8 gets 6th); Team 4 wins 7th (3 gets 8th)
-      next = updateMatchScore(next, fifth.id, 16, 21);
+      // Complete Consolation Finals on Court 12: Team 4 wins 7th (3 gets 8th); Team 7 wins 5th (8 gets 6th)
       next = updateMatchScore(next, seventh.id, 19, 21);
+      expect(next.matches.find((m) => m.id === fifth.id)?.court).toBe(12);
+      next = updateMatchScore(next, fifth.id, 16, 21);
+
+      // Consolation is completely done; Court 12 stays empty while Main finishes exclusively on Court 11!
+      const onlyMainLeft = getDesktopSpotlightMatches(next.matches, 2);
+      expect(onlyMainLeft.spotlight).toHaveLength(1);
+      expect(onlyMainLeft.spotlight[0].id).toBe(mainSemis[0].id);
+      expect(onlyMainLeft.spotlight[0].court).toBe(11);
 
       expect(getRankedTeams(next).map((t) => [t.id, t.rank])).toEqual([
         [1, undefined],
-        [2, undefined],
         [5, undefined],
+        [2, undefined],
         [6, undefined],
         [7, 5],
         [8, 6],
@@ -1115,18 +1153,38 @@ describe('Game Logic', () => {
         [3, 8],
       ]);
 
-      // Main Finals take the 2 courts last
-      const duringMainFinals = getDesktopSpotlightMatches(next.matches, 2);
-      expect(duringMainFinals.spotlight.map((m) => m.id).sort((a, b) => a - b)).toEqual(
-        [final.id, third.id].sort((a, b) => a - b)
-      );
+      // Complete Main Semis on Court 11: Team 1 beats Team 6; Team 2 upsets Team 5
+      next = updateMatchScore(next, mainSemis[0].id, 21, 18);
+      expect(next.matches.find((m) => m.id === mainSemis[1].id)?.court).toBe(11);
+      next = updateMatchScore(next, mainSemis[1].id, 18, 21);
 
-      // Complete Main Finals: Team 2 wins Championship (1 gets 2nd); Team 6 wins 3rd (5 gets 4th)
+      const final = next.matches.find((m) => m.stage === 'final')!;
+      const third = next.matches.find((m) => m.stage === 'third')!;
+      expect([final.teamAId, final.teamBId]).toEqual([1, 2]);
+      expect([third.teamAId, third.teamBId]).toEqual([6, 5]);
+
+      // 3rd/4th plays on Court 11 first, then Championship Final on Court 11!
+      expect(next.matches.find((m) => m.id === third.id)?.court).toBe(11);
+      expect(next.matches.find((m) => m.id === final.id)?.court).toBe(UNASSIGNED_COURT);
+      expect(playingNowTitle(next.matches)).toBe('Finals');
+
+      // Complete Main Finals on Court 11: Team 6 wins 3rd (5 gets 4th); Team 2 wins Championship (1 gets 2nd)
       next = updateMatchScore(next, third.id, 21, 19);
+      expect(next.matches.find((m) => m.id === final.id)?.court).toBe(11);
       next = updateMatchScore(next, final.id, 19, 21);
 
       expect(isTournamentComplete(next)).toBe(true);
       expect(next.matches).toHaveLength(20);
+      expect(
+        next.matches
+          .filter((m) => m.stage === 'semi' || m.stage === 'third' || m.stage === 'final')
+          .every((m) => m.court === 11)
+      ).toBe(true);
+      expect(
+        next.matches
+          .filter((m) => m.stage === 'consolation_semi' || m.stage === 'seventh' || m.stage === 'fifth')
+          .every((m) => m.court === 12)
+      ).toBe(true);
       expect(getRankedTeams(next).map((t) => [t.id, t.rank])).toEqual([
         [2, 1],
         [1, 2],

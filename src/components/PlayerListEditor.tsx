@@ -131,13 +131,15 @@ export default function PlayerListEditor({
                   </span>
                   {isGroupStageTournament(tournament) && (
                     <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
-                      Group {getTeamGroup(team.id)}
+                      Group {getTeamGroup(team.id)} · Ct{' '}
+                      {currentCourts[getTeamGroup(team.id) - 1] ?? getTeamGroup(team.id)}
                     </span>
                   )}
                 </div>
               ) : isGroupStageTournament(tournament) ? (
                 <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-0.5">
-                  Group {getTeamGroup(team.id)}
+                  Group {getTeamGroup(team.id)} · Court{' '}
+                  {currentCourts[getTeamGroup(team.id) - 1] ?? getTeamGroup(team.id)}
                 </div>
               ) : null}
               {isEditing ? (

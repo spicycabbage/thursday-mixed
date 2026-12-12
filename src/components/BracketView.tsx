@@ -10,6 +10,7 @@ import {
   GroupStandingRow,
   formatCourtLabel,
   formatSideNames,
+  getCourtNumbers,
   getGroupStandings,
   getTeamGroup,
   getWinnerTeam,
@@ -100,6 +101,8 @@ function GroupMatrixCard({
   const totalGroupMatches = groupMatches.length || 6;
   const groupComplete = completedCount === totalGroupMatches && totalGroupMatches > 0;
   const rangeLabel = group === 1 ? 'A–D' : 'E–H';
+  const courts = getCourtNumbers(tournament);
+  const groupCourt = courts[group - 1] ?? group;
 
   const findPairMatch = (team1Id: number, team2Id: number): Match | undefined =>
     groupMatches.find(
@@ -114,7 +117,7 @@ function GroupMatrixCard({
         <div className="bracket-group-heading">
           <h3 className="bracket-group-title">Group {group}</h3>
           <span className="bracket-group-range">
-            {singles ? 'Players' : 'Teams'} {rangeLabel}
+            {singles ? 'Players' : 'Teams'} {rangeLabel} · Court {groupCourt}
           </span>
         </div>
         <span className={`bracket-status-pill ${groupComplete ? 'is-complete' : ''}`}>
@@ -443,6 +446,9 @@ export default function BracketView({
   const [modalMatchId, setModalMatchId] = useState<number | null>(null);
 
   const canEdit = canEditScores && !tournament.isFinalized && !!onScoreUpdate;
+  const courts = useMemo(() => getCourtNumbers(tournament), [tournament]);
+  const mainCourt = courts[0] ?? 1;
+  const consolationCourt = courts[1] ?? 2;
   const g1Standings = useMemo(() => getGroupStandings(tournament, 1), [tournament]);
   const g2Standings = useMemo(() => getGroupStandings(tournament, 2), [tournament]);
 
@@ -621,7 +627,9 @@ export default function BracketView({
             <section className="bracket-stage-card is-main" aria-label="Main Playoff Bracket">
               <div className="bracket-stage-header">
                 <h3 className="bracket-stage-title">Main Playoff Bracket</h3>
-                <span className="bracket-stage-badge is-main">1st – 4th Place</span>
+                <span className="bracket-stage-badge is-main">
+                  Court {mainCourt} · 1st – 4th Place
+                </span>
               </div>
 
               <div className="bracket-tree-layout">
@@ -694,7 +702,9 @@ export default function BracketView({
             <section className="bracket-stage-card is-consolation" aria-label="Consolation Bracket">
               <div className="bracket-stage-header">
                 <h3 className="bracket-stage-title">Consolation Bracket</h3>
-                <span className="bracket-stage-badge is-consolation">5th – 8th Place</span>
+                <span className="bracket-stage-badge is-consolation">
+                  Court {consolationCourt} · 5th – 8th Place
+                </span>
               </div>
 
               <div className="bracket-tree-layout">

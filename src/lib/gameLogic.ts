@@ -93,6 +93,32 @@ export function isGroupStageTournament(tournament: {
   return nonPlayoff.length === 12;
 }
 
+/** Lane 0 (1st court): Group 1 & Main Bracket. Lane 1 (2nd court): Group 2 & Consolation Bracket. */
+export function eightTeamCourtLane(match: Pick<Match, 'teamAId' | 'stage'>): 0 | 1 {
+  if (match.stage) {
+    if (
+      match.stage === 'consolation_semi' ||
+      match.stage === 'fifth' ||
+      match.stage === 'seventh'
+    ) {
+      return 1;
+    }
+    return 0;
+  }
+  return getTeamGroup(match.teamAId) === 1 ? 0 : 1;
+}
+
+export function isEightTeamGroupMatches(matches: Match[]): boolean {
+  const nonPlayoff = matches.filter((match) => !match.stage);
+  if (nonPlayoff.length !== 12) return false;
+  let maxTeam = 0;
+  for (const match of nonPlayoff) {
+    if (match.teamAId > maxTeam) maxTeam = match.teamAId;
+    if (match.teamBId > maxTeam) maxTeam = match.teamBId;
+  }
+  return maxTeam === 8;
+}
+
 export type EventType = 'MD' | 'WD' | 'XD' | 'MS' | 'WS';
 
 export const DOUBLES_EVENT_TYPES: EventType[] = ['MD', 'WD', 'XD'];
@@ -224,25 +250,32 @@ export function syncPlayingCourts(
     }
   }
 
-  const used = new Set<number>();
-  const needsCourt: Match[] = [];
-  for (const match of spotlight) {
-    if (match.court && courtNumbers.includes(match.court) && !used.has(match.court)) {
-      used.add(match.court);
-    } else {
-      needsCourt.push(match);
+  if (isGroupStageTournament(tournament)) {
+    for (const match of spotlight) {
+      const lane = eightTeamCourtLane(match);
+      match.court = courtNumbers[lane] ?? courtNumbers[0];
     }
-  }
+  } else {
+    const used = new Set<number>();
+    const needsCourt: Match[] = [];
+    for (const match of spotlight) {
+      if (match.court && courtNumbers.includes(match.court) && !used.has(match.court)) {
+        used.add(match.court);
+      } else {
+        needsCourt.push(match);
+      }
+    }
 
-  const free = courtNumbers.filter((court) => !used.has(court));
-  if (options?.freedCourt && free.includes(options.freedCourt)) {
-    free.splice(free.indexOf(options.freedCourt), 1);
-    free.unshift(options.freedCourt);
-  }
+    const free = courtNumbers.filter((court) => !used.has(court));
+    if (options?.freedCourt && free.includes(options.freedCourt)) {
+      free.splice(free.indexOf(options.freedCourt), 1);
+      free.unshift(options.freedCourt);
+    }
 
-  for (const match of needsCourt) {
-    const next = free.shift();
-    if (next != null) match.court = next;
+    for (const match of needsCourt) {
+      const next = free.shift();
+      if (next != null) match.court = next;
+    }
   }
 
   for (const match of spotlight) {
@@ -434,28 +467,15 @@ function doubledCircle(teamCount: number): CourtMatchup[][] {
 }
 
 function buildEightTeamGroupMatchups(): CourtMatchup[][] {
-  const group1Rounds = circlePairings(4);
-  const group2Rounds = group1Rounds.map((round) =>
-    round.map(([teamA, teamB]): [number, number] => [teamA + 4, teamB + 4])
-  );
-  const rounds: CourtMatchup[][] = [];
-  for (let index = 0; index < group1Rounds.length; index++) {
-    rounds.push(
-      group1Rounds[index].map(([teamA, teamB], courtIndex) => ({
-        teamA,
-        teamB,
-        court: courtIndex + 1,
-      }))
-    );
-    rounds.push(
-      group2Rounds[index].map(([teamA, teamB], courtIndex) => ({
-        teamA,
-        teamB,
-        court: courtIndex + 1,
-      }))
-    );
-  }
-  return rounds;
+  const group1Games = circlePairings(4).flat();
+  const group2Games = group1Games.map(([teamA, teamB]): [number, number] => [teamA + 4, teamB + 4]);
+  return group1Games.map(([g1A, g1B], index) => {
+    const [g2A, g2B] = group2Games[index];
+    return [
+      { teamA: g1A, teamB: g1B, court: 1 },
+      { teamA: g2A, teamB: g2B, court: 2 },
+    ];
+  });
 }
 
 export function buildRoundMatchups(teamCount: number): CourtMatchup[][] {
@@ -1225,27 +1245,29 @@ function ensureBracketMatch(
 function syncStagePairings(
   tournament: Tournament,
   stage: 'semi' | 'consolation_semi',
-  round: number,
+  rounds: number | number[],
   pairings: [number, number][]
 ): { matches: Match[]; changed: boolean } {
   let changed = false;
   let list = tournament.matches.filter((match) => match.stage === stage).sort((a, b) => a.id - b.id);
   const allOpen = list.length === 0 || list.every((match) => !match.completed);
+  const roundAt = (index: number) => (Array.isArray(rounds) ? (rounds[index] ?? rounds[0]) : rounds);
 
   if (list.length !== pairings.length && allOpen) {
     tournament.matches = tournament.matches.filter((match) => match.stage !== stage);
-    for (const [teamAId, teamBId] of pairings) {
+    pairings.forEach(([teamAId, teamBId], index) => {
       tournament.matches.push(
-        makePlayoffMatch(tournament, nextMatchId(tournament.matches), round, stage, teamAId, teamBId)
+        makePlayoffMatch(tournament, nextMatchId(tournament.matches), roundAt(index), stage, teamAId, teamBId)
       );
-    }
+    });
     list = tournament.matches.filter((match) => match.stage === stage).sort((a, b) => a.id - b.id);
     changed = true;
   } else if (list.length === pairings.length && list.every((match) => !match.completed)) {
     list.forEach((semi, index) => {
       const [teamAId, teamBId] = pairings[index];
-      if (semi.teamAId === teamAId && semi.teamBId === teamBId && semi.round === round) return;
-      semi.round = round;
+      const targetRound = roundAt(index);
+      if (semi.teamAId === teamAId && semi.teamBId === teamBId && semi.round === targetRound) return;
+      semi.round = targetRound;
       fillMatchSides(tournament, semi, teamAId, teamBId);
       clearMatchResult(semi);
       changed = true;
@@ -1293,60 +1315,35 @@ export function syncPlayoffBracket(tournament: Tournament): boolean {
 
   if (isGroupStageTournament(tournament)) {
     const baseRound = getTournamentRoundCount(roundRobin);
-    const consSemiRound = baseRound + 1;
-    const mainSemiRound = baseRound + 2;
-    const consFinalRound = baseRound + 3;
-    const mainFinalRound = baseRound + 4;
+    const semi1Round = baseRound + 1;
+    const semi2Round = baseRound + 2;
+    const lowerMedalRound = baseRound + 3;
+    const upperMedalRound = baseRound + 4;
 
     const g1 = seedGroupTeams(tournament, 1);
     const g2 = seedGroupTeams(tournament, 2);
 
-    const consSync = syncStagePairings(tournament, 'consolation_semi', consSemiRound, [
-      [g1[2].id, g2[3].id],
-      [g2[2].id, g1[3].id],
-    ]);
-    if (consSync.changed) changed = true;
-
-    const mainSync = syncStagePairings(tournament, 'semi', mainSemiRound, [
-      [g1[0].id, g2[1].id],
-      [g2[0].id, g1[1].id],
-    ]);
+    const mainSync = syncStagePairings(
+      tournament,
+      'semi',
+      [semi1Round, semi2Round],
+      [
+        [g1[0].id, g2[1].id],
+        [g2[0].id, g1[1].id],
+      ]
+    );
     if (mainSync.changed) changed = true;
 
-    const consSemis = consSync.matches;
-    const consSemisReady =
-      consSemis.length === 2 &&
-      consSemis.every((match) => match.completed && (match.winnerTeam === 'A' || match.winnerTeam === 'B'));
-    if (!consSemisReady) {
-      const before = tournament.matches.length;
-      tournament.matches = tournament.matches.filter(
-        (match) => match.stage !== 'fifth' && match.stage !== 'seventh'
-      );
-      if (tournament.matches.length !== before) changed = true;
-    } else {
-      if (
-        ensureBracketMatch(
-          tournament,
-          'fifth',
-          consFinalRound,
-          winnerTeamId(consSemis[0]),
-          winnerTeamId(consSemis[1])
-        )
-      ) {
-        changed = true;
-      }
-      if (
-        ensureBracketMatch(
-          tournament,
-          'seventh',
-          consFinalRound,
-          loserTeamId(consSemis[0]),
-          loserTeamId(consSemis[1])
-        )
-      ) {
-        changed = true;
-      }
-    }
+    const consSync = syncStagePairings(
+      tournament,
+      'consolation_semi',
+      [semi1Round, semi2Round],
+      [
+        [g1[2].id, g2[3].id],
+        [g2[2].id, g1[3].id],
+      ]
+    );
+    if (consSync.changed) changed = true;
 
     const mainSemis = mainSync.matches;
     const mainSemisReady =
@@ -1362,10 +1359,10 @@ export function syncPlayoffBracket(tournament: Tournament): boolean {
       if (
         ensureBracketMatch(
           tournament,
-          'final',
-          mainFinalRound,
-          winnerTeamId(mainSemis[0]),
-          winnerTeamId(mainSemis[1])
+          'third',
+          lowerMedalRound,
+          loserTeamId(mainSemis[0]),
+          loserTeamId(mainSemis[1])
         )
       ) {
         changed = true;
@@ -1373,10 +1370,45 @@ export function syncPlayoffBracket(tournament: Tournament): boolean {
       if (
         ensureBracketMatch(
           tournament,
-          'third',
-          mainFinalRound,
-          loserTeamId(mainSemis[0]),
-          loserTeamId(mainSemis[1])
+          'final',
+          upperMedalRound,
+          winnerTeamId(mainSemis[0]),
+          winnerTeamId(mainSemis[1])
+        )
+      ) {
+        changed = true;
+      }
+    }
+
+    const consSemis = consSync.matches;
+    const consSemisReady =
+      consSemis.length === 2 &&
+      consSemis.every((match) => match.completed && (match.winnerTeam === 'A' || match.winnerTeam === 'B'));
+    if (!consSemisReady) {
+      const before = tournament.matches.length;
+      tournament.matches = tournament.matches.filter(
+        (match) => match.stage !== 'fifth' && match.stage !== 'seventh'
+      );
+      if (tournament.matches.length !== before) changed = true;
+    } else {
+      if (
+        ensureBracketMatch(
+          tournament,
+          'seventh',
+          lowerMedalRound,
+          loserTeamId(consSemis[0]),
+          loserTeamId(consSemis[1])
+        )
+      ) {
+        changed = true;
+      }
+      if (
+        ensureBracketMatch(
+          tournament,
+          'fifth',
+          upperMedalRound,
+          winnerTeamId(consSemis[0]),
+          winnerTeamId(consSemis[1])
         )
       ) {
         changed = true;
@@ -1550,11 +1582,11 @@ export function playingNowTitle(matches: Match[]): string {
 }
 
 export function roundHeading(matches: Match[], round: number): string {
-  const sample = matches.find((match) => match.round === round);
-  if (sample?.stage === 'consolation_semi') return 'Consolation Semifinals';
-  if (sample?.stage === 'semi') return 'Semifinals';
-  if (sample?.stage === 'fifth' || sample?.stage === 'seventh') return 'Consolation Finals';
-  if (sample?.stage === 'final' || sample?.stage === 'third') return 'Finals';
+  const inRound = matches.filter((match) => match.round === round);
+  if (inRound.some((match) => match.stage === 'semi')) return 'Semifinals';
+  if (inRound.some((match) => match.stage === 'consolation_semi')) return 'Consolation Semifinals';
+  if (inRound.some((match) => match.stage === 'final' || match.stage === 'third')) return 'Finals';
+  if (inRound.some((match) => match.stage === 'fifth' || match.stage === 'seventh')) return 'Consolation Finals';
   return `Round ${round}`;
 }
 
@@ -1742,6 +1774,24 @@ export function getDesktopSpotlightMatches(
   matches: Match[],
   maxSpotlight = 2
 ): { spotlight: Match[]; deferred: Match[] } {
+  if (isEightTeamGroupMatches(matches)) {
+    const open = matches.filter((match) => !match.completed);
+    const spotlight: Match[] = [];
+    const laneCount = Math.min(Math.max(maxSpotlight, 1), 2);
+    for (let lane = 0; lane < laneCount; lane++) {
+      const laneOpen = open
+        .filter((match) => eightTeamCourtLane(match) === lane)
+        .sort(compareSchedule);
+      if (laneOpen.length === 0) continue;
+      const alreadyOnCourt = laneOpen.find((match) => match.court > 0);
+      spotlight.push(alreadyOnCourt ?? laneOpen[0]);
+    }
+    spotlight.sort((a, b) => a.id - b.id);
+    const seated = new Set(spotlight.map((match) => match.id));
+    const deferred = open.filter((match) => !seated.has(match.id)).sort(compareSchedule);
+    return { spotlight, deferred };
+  }
+
   const openPlayoff = matches.filter((match) => !match.completed && match.stage);
   if (openPlayoff.length > 0) {
     const pool = [...openPlayoff].sort((a, b) => a.round - b.round || a.id - b.id);
@@ -1818,6 +1868,7 @@ export interface RestingCourt {
 
 /** Courts left empty because the only free matches would break the consecutive-game cap. */
 export function restingCourts(matches: Match[], courtNumbers: number[]): RestingCourt[] {
+  if (isEightTeamGroupMatches(matches)) return [];
   const courts = courtNumbers.filter((court) => court > 0);
   if (courts.length === 0) return [];
   const { spotlight } = getDesktopSpotlightMatches(matches, courts.length);
@@ -1913,6 +1964,15 @@ export function queuePlaceExplanation(place: QueuePlace): string {
 export function buildQueueCards(matches: Match[], deferred: Match[], courtCount: number): QueueCard[] {
   if (courtCount <= 1) {
     return deferred.map((match, offset) => ({ match, place: { kind: 'confirmed', offset } }));
+  }
+  if (isEightTeamGroupMatches(matches)) {
+    const laneOffsets = [0, 0];
+    return deferred.map((match) => {
+      const lane = eightTeamCourtLane(match);
+      const offset = laneOffsets[lane];
+      laneOffsets[lane] += 1;
+      return { match, place: { kind: 'confirmed', offset } };
+    });
   }
   const playing = matches.filter((match) => !match.completed && match.court > 0);
   const maxRun = maxRunFor(matches);
