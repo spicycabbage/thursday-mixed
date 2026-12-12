@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Tournament, updateMatchScore, requeueMatch, startTournament, isGroupStageTournament, isTournamentComplete, getTournamentRoundCount, getTeamLabel, playoffMatchLabel, eventTabTitle } from '@/lib/gameLogic';
+import { Tournament, updateMatchScore, requeueMatch, startTournament, isTournamentComplete, getTournamentRoundCount, getTeamLabel, playoffMatchLabel, eventTabTitle } from '@/lib/gameLogic';
 import { subscribeLiveTournament } from '@/lib/liveUpdates';
 import { forgetOpenTournament, readCachedTournament, writeCachedTournament } from '@/lib/tournamentCache';
 import { canApplyRemoteTournament, shouldReturnHomeOnFinalize, TOURNAMENT_LIVE_REFRESH_MS, TOURNAMENT_REFRESH_MS } from '@/lib/tournamentSync';
@@ -104,7 +104,6 @@ export default function TournamentScreen({
   useEffect(() => {
     if (!tournament) return;
     const isPlayersEditable = !tournament.matches.some((match) => match.completed);
-    const hasBracketView = isGroupStageTournament(tournament);
     const editTitle = tournament.isFinalized
       ? 'Tournament finalized'
       : !isPlayersEditable
@@ -116,8 +115,8 @@ export default function TournamentScreen({
       eventType: tournament.eventType ?? 'XD',
       date: tournament.date,
       editTitle,
-      hasBracketView,
-      viewMode: hasBracketView ? viewMode : 'match',
+      hasBracketView: true,
+      viewMode,
     });
     setTournamentEditHandler(() => setShowPlayersModal(true));
     setTournamentViewModeHandler(setViewMode);
@@ -547,12 +546,9 @@ export default function TournamentScreen({
     );
   }
 
-  const hasBracketView = isGroupStageTournament(tournament);
-  const effectiveViewMode: TournamentViewMode = hasBracketView ? viewMode : 'match';
-
   return (
     <>
-      {effectiveViewMode === 'bracket' ? (
+      {viewMode === 'bracket' ? (
         <BracketView
           tournament={tournament}
           canEditScores

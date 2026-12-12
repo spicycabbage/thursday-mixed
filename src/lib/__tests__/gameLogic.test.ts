@@ -36,6 +36,7 @@ import {
   relabelCourtNumbers,
   toPgIntArray,
   getGroupStandings,
+  getPoolStandings,
   getTeamGroup,
   isGroupStageTournament,
 } from '../gameLogic';
@@ -1267,6 +1268,55 @@ describe('Game Logic', () => {
       expect(isGroupStageTournament(legacy)).toBe(false);
       expect(syncPlayoffBracket(legacy)).toBe(false);
       expect(legacy.matches).toHaveLength(28);
+    });
+  });
+
+  describe('getPoolStandings across single-pool formats', () => {
+    it('tracks 6-team round-robin advancement (top 4 main, bottom 2 eliminated) independent of playoff matches', () => {
+      let six = createTournament(sampleTeams);
+      expect(getPoolStandings(six).every((row) => row.rank == null && row.advancement == null)).toBe(true);
+
+      for (const m of six.matches.filter((match) => !match.stage)) {
+        const lowIsA = m.teamAId < m.teamBId;
+        six = updateMatchScore(six, m.id, lowIsA ? 21 : 15, lowIsA ? 15 : 21);
+      }
+      // Play semis too — pool standings should still reflect 5 round-robin games per team
+      const semis = six.matches.filter((m) => m.stage === 'semi');
+      six = updateMatchScore(six, semis[0].id, 21, 18);
+      six = updateMatchScore(six, semis[1].id, 18, 21);
+
+      const standings = getPoolStandings(six);
+      expect(standings.map((r) => [r.team.id, r.played, r.rank, r.advancement])).toEqual([
+        [1, 5, 1, 'main'],
+        [2, 5, 2, 'main'],
+        [3, 5, 3, 'main'],
+        [4, 5, 4, 'main'],
+        [5, 5, 5, 'eliminated'],
+        [6, 5, 6, 'eliminated'],
+      ]);
+    });
+
+    it('tracks 5-, 7-, and 9-team pure round-robin ranks matching getRankedTeams', () => {
+      for (const count of [5, 7, 9] as const) {
+        const extras = [
+          { player1: 'Gina', player2: 'Grace' },
+          { player1: 'Hank', player2: 'Holly' },
+          { player1: 'Ivy', player2: 'Iris' },
+        ];
+        const regs =
+          count <= 6
+            ? sampleTeams.slice(0, count)
+            : [...sampleTeams, ...extras.slice(0, count - 6)];
+        let tournament = createTournament(regs);
+        tournament = updateMatchScore(tournament, tournament.matches[0].id, 21, 14);
+        const pool = getPoolStandings(tournament);
+        const ranked = getRankedTeams(tournament);
+        const rankMap = new Map(ranked.map((team) => [team.id, team.rank]));
+        for (const row of pool) {
+          expect(row.rank).toBe(rankMap.get(row.team.id));
+          expect(row.advancement).toBeUndefined();
+        }
+      }
     });
   });
 });

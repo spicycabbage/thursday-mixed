@@ -7,13 +7,17 @@ import {
   Match,
   Team,
   GroupNumber,
-  GroupStandingRow,
+  PoolStandingRow,
+  TEAM_LABELS,
   formatCourtLabel,
   formatSideNames,
   getCourtNumbers,
   getGroupStandings,
+  getPoolStandings,
+  getRankedTeams,
   getTeamGroup,
   getWinnerTeam,
+  isGroupStageTournament,
   isSinglesEvent,
   isTournamentComplete,
 } from '@/lib/gameLogic';
@@ -57,71 +61,104 @@ function loserOf(tournament: Tournament, match: Match | undefined): Team | null 
   return tournament.teams.find((team) => team.id === loserId) ?? null;
 }
 
-function GroupMatrixCard({
+function PoolMatrixCard({
   tournament,
-  group,
+  title,
+  subtitle,
+  teamsInOrder,
+  poolMatches,
   standings,
   canEdit,
   onSelectMatch,
   onSelectTeam,
 }: {
   tournament: Tournament;
-  group: GroupNumber;
-  standings: GroupStandingRow[];
+  title: string;
+  subtitle: string;
+  teamsInOrder: Team[];
+  poolMatches: Match[];
+  standings: PoolStandingRow[];
   canEdit: boolean;
   onSelectMatch: (matchId: number) => void;
   onSelectTeam: (teamId: number) => void;
 }) {
   const singles = isSinglesEvent(tournament.eventType);
-  const teamsInOrder = useMemo(
-    () =>
-      tournament.teams
-        .filter((team) => getTeamGroup(team.id) === group)
-        .sort((a, b) => a.id - b.id),
-    [tournament.teams, group]
-  );
-
-  const groupMatches = useMemo(
-    () =>
-      tournament.matches.filter(
-        (match) =>
-          !match.stage &&
-          getTeamGroup(match.teamAId) === group &&
-          getTeamGroup(match.teamBId) === group
-      ),
-    [tournament.matches, group]
-  );
 
   const standingByTeamId = useMemo(
     () => new Map(standings.map((row) => [row.team.id, row])),
     [standings]
   );
 
-  const completedCount = groupMatches.filter((match) => match.completed).length;
-  const totalGroupMatches = groupMatches.length || 6;
-  const groupComplete = completedCount === totalGroupMatches && totalGroupMatches > 0;
-  const rangeLabel = group === 1 ? 'A–D' : 'E–H';
-  const courts = getCourtNumbers(tournament);
-  const groupCourt = courts[group - 1] ?? group;
+  const completedCount = poolMatches.filter((match) => match.completed).length;
+  const totalPoolMatches = poolMatches.length;
+  const poolComplete = totalPoolMatches > 0 && completedCount === totalPoolMatches;
 
-  const findPairMatch = (team1Id: number, team2Id: number): Match | undefined =>
-    groupMatches.find(
-      (match) =>
-        (match.teamAId === team1Id && match.teamBId === team2Id) ||
-        (match.teamAId === team2Id && match.teamBId === team1Id)
+  const findPairMatches = (team1Id: number, team2Id: number): Match[] =>
+    poolMatches
+      .filter(
+        (match) =>
+          (match.teamAId === team1Id && match.teamBId === team2Id) ||
+          (match.teamAId === team2Id && match.teamBId === team1Id)
+      )
+      .sort((a, b) => a.round - b.round || a.id - b.id);
+
+  const renderSingleMeeting = (
+    match: Match,
+    rowTeam: Team,
+    colTeam: Team,
+    meetingTag?: string
+  ) => {
+    const isRowA = match.teamAId === rowTeam.id;
+    const rowScore = isRowA ? match.scoreA : match.scoreB;
+    const colScore = isRowA ? match.scoreB : match.scoreA;
+    const isCompleted = match.completed && rowScore != null && colScore != null;
+    const won = isCompleted && rowScore > colScore;
+    const onCourt = !match.completed && match.court > 0;
+    const courtText = onCourt ? formatCourtLabel(match.court, true) : null;
+
+    const stateClass = isCompleted
+      ? won
+        ? 'is-win'
+        : 'is-loss'
+      : onCourt
+        ? 'is-live'
+        : 'is-pending';
+
+    const content = isCompleted ? (
+      <span className="bracket-cell-result">
+        <span className="bracket-cell-outcome">
+          {meetingTag ? `${meetingTag} ` : ''}
+          {won ? 'W' : 'L'}
+        </span>
+        <span className="bracket-cell-score">
+          {rowScore}-{colScore}
+        </span>
+      </span>
+    ) : courtText ? (
+      <span className="bracket-cell-court">{courtText}</span>
+    ) : (
+      <span className="bracket-cell-vs">{meetingTag ? `${meetingTag} vs` : 'vs'}</span>
     );
 
+    const prefix = meetingTag ? `${meetingTag} · ` : '';
+    const ariaLabel = isCompleted
+      ? `${prefix}${rowTeam.label} vs ${colTeam.label}: ${rowScore}-${colScore}`
+      : courtText
+        ? `${prefix}${rowTeam.label} vs ${colTeam.label}: playing on ${courtText}`
+        : `${prefix}${rowTeam.label} vs ${colTeam.label}: pending`;
+
+    return { stateClass, content, ariaLabel };
+  };
+
   return (
-    <section className="bracket-group-card" aria-label={`Group ${group}`}>
+    <section className="bracket-group-card" aria-label={title}>
       <div className="bracket-group-header">
         <div className="bracket-group-heading">
-          <h3 className="bracket-group-title">Group {group}</h3>
-          <span className="bracket-group-range">
-            {singles ? 'Players' : 'Teams'} {rangeLabel} · Court {groupCourt}
-          </span>
+          <h3 className="bracket-group-title">{title}</h3>
+          <span className="bracket-group-range">{subtitle}</span>
         </div>
-        <span className={`bracket-status-pill ${groupComplete ? 'is-complete' : ''}`}>
-          {groupComplete ? 'Complete' : `${completedCount}/${totalGroupMatches} played`}
+        <span className={`bracket-status-pill ${poolComplete ? 'is-complete' : ''}`}>
+          {poolComplete ? 'Complete' : `${completedCount}/${totalPoolMatches} played`}
         </span>
       </div>
 
@@ -146,9 +183,9 @@ function GroupMatrixCard({
               <th
                 scope="col"
                 className="bracket-matrix-th-stat"
-                title={groupComplete ? 'Final group rank' : 'Temporary group rank'}
+                title={poolComplete ? 'Final pool rank' : 'Current rank'}
               >
-                {groupComplete ? 'Rank' : 'Temp'}
+                {poolComplete ? 'Rank' : 'Temp'}
               </th>
             </tr>
           </thead>
@@ -184,8 +221,8 @@ function GroupMatrixCard({
                       );
                     }
 
-                    const match = findPairMatch(rowTeam.id, colTeam.id);
-                    if (!match) {
+                    const pairMatches = findPairMatches(rowTeam.id, colTeam.id);
+                    if (pairMatches.length === 0) {
                       return (
                         <td key={colTeam.id} className="bracket-matrix-cell is-pending">
                           —
@@ -193,40 +230,48 @@ function GroupMatrixCard({
                       );
                     }
 
-                    const isRowA = match.teamAId === rowTeam.id;
-                    const rowScore = isRowA ? match.scoreA : match.scoreB;
-                    const colScore = isRowA ? match.scoreB : match.scoreA;
-                    const isCompleted = match.completed && rowScore != null && colScore != null;
-                    const won = isCompleted && rowScore > colScore;
-                    const onCourt = !match.completed && match.court > 0;
-                    const courtText = onCourt ? formatCourtLabel(match.court, true) : null;
+                    if (pairMatches.length > 1) {
+                      return (
+                        <td key={colTeam.id} className="bracket-matrix-cell is-double">
+                          <div className="bracket-double-stack">
+                            {pairMatches.map((match, idx) => {
+                              const { stateClass, content, ariaLabel } = renderSingleMeeting(
+                                match,
+                                rowTeam,
+                                colTeam,
+                                `G${idx + 1}`
+                              );
+                              return canEdit ? (
+                                <button
+                                  key={match.id}
+                                  type="button"
+                                  className={`bracket-double-slot bracket-double-btn ${stateClass}`}
+                                  onClick={() => onSelectMatch(match.id)}
+                                  aria-label={`${ariaLabel}. ${match.completed ? 'Edit score' : 'Enter score'}`}
+                                >
+                                  {content}
+                                </button>
+                              ) : (
+                                <div
+                                  key={match.id}
+                                  className={`bracket-double-slot ${stateClass}`}
+                                  aria-label={ariaLabel}
+                                >
+                                  {content}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      );
+                    }
 
-                    const stateClass = isCompleted
-                      ? won
-                        ? 'is-win'
-                        : 'is-loss'
-                      : onCourt
-                        ? 'is-live'
-                        : 'is-pending';
-
-                    const content = isCompleted ? (
-                      <span className="bracket-cell-result">
-                        <span className="bracket-cell-outcome">{won ? 'W' : 'L'}</span>
-                        <span className="bracket-cell-score">
-                          {rowScore}-{colScore}
-                        </span>
-                      </span>
-                    ) : courtText ? (
-                      <span className="bracket-cell-court">{courtText}</span>
-                    ) : (
-                      <span className="bracket-cell-vs">vs</span>
+                    const match = pairMatches[0];
+                    const { stateClass, content, ariaLabel } = renderSingleMeeting(
+                      match,
+                      rowTeam,
+                      colTeam
                     );
-
-                    const ariaLabel = isCompleted
-                      ? `${rowTeam.label} vs ${colTeam.label}: ${rowScore}-${colScore}`
-                      : courtText
-                        ? `${rowTeam.label} vs ${colTeam.label}: playing on ${courtText}`
-                        : `${rowTeam.label} vs ${colTeam.label}: pending`;
 
                     return (
                       <td key={colTeam.id} className={`bracket-matrix-cell ${stateClass}`}>
@@ -235,7 +280,7 @@ function GroupMatrixCard({
                             type="button"
                             className="bracket-matrix-cell-btn"
                             onClick={() => onSelectMatch(match.id)}
-                            aria-label={`${ariaLabel}. ${isCompleted ? 'Edit score' : 'Enter score'}`}
+                            aria-label={`${ariaLabel}. ${match.completed ? 'Edit score' : 'Enter score'}`}
                           >
                             {content}
                           </button>
@@ -433,6 +478,79 @@ function BracketMatchNode({
   return <div className={cardClass}>{inner}</div>;
 }
 
+function RoundRobinPodiumSection({
+  tournament,
+  onSelectTeam,
+}: {
+  tournament: Tournament;
+  onSelectTeam: (teamId: number) => void;
+}) {
+  const complete = isTournamentComplete(tournament);
+  const anyCompleted = tournament.matches.some((m) => m.completed);
+  const ranked = useMemo(() => getRankedTeams(tournament), [tournament]);
+  const topThree = ranked.slice(0, 3);
+  const placeLabels = ['1st Place', '2nd Place', '3rd Place'];
+
+  return (
+    <div className="bracket-section">
+      <div className="bracket-section-header">
+        <div>
+          <h2 className="bracket-section-title">
+            {complete ? 'Final Podium' : 'Championship Standings'}
+          </h2>
+          <p className="bracket-section-subtitle">
+            Places are decided directly by full round-robin W-L record, then point differential.
+          </p>
+        </div>
+      </div>
+
+      <div className="bracket-podium-grid">
+        {topThree.map((team, idx) => {
+          const displayRank = anyCompleted && team.rank != null ? team.rank : idx + 1;
+          const placeTitle = placeLabels[displayRank - 1] ?? `#${displayRank}`;
+          return (
+            <button
+              key={team.id}
+              type="button"
+              onClick={() => onSelectTeam(team.id)}
+              className={`bracket-podium-card is-place-${Math.min(displayRank, 3)}`}
+            >
+              <div className="bracket-podium-top">
+                <span className="bracket-podium-place">
+                  {anyCompleted ? placeTitle : `${placeLabels[idx]} (TBD)`}
+                </span>
+                {!complete && anyCompleted && (
+                  <span className="bracket-podium-live-tag">Current</span>
+                )}
+              </div>
+              {anyCompleted ? (
+                <div className="bracket-podium-body">
+                  <span className="bracket-team-badge">{team.label}</span>
+                  <span className="bracket-podium-names">{teamPlayerNames(tournament, team)}</span>
+                  <div className="bracket-podium-stats">
+                    <span>
+                      {team.wins}-{team.losses}
+                    </span>
+                    <span className="bracket-podium-diff">
+                      {team.pointDiff > 0 ? '+' : ''}
+                      {team.pointDiff}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="bracket-podium-body is-empty">
+                  <span className="bracket-team-badge is-tbd">?</span>
+                  <span className="bracket-node-placeholder">Waiting for first match</span>
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function BracketView({
   tournament,
   canEditScores = false,
@@ -446,31 +564,80 @@ export default function BracketView({
   const [modalMatchId, setModalMatchId] = useState<number | null>(null);
 
   const canEdit = canEditScores && !tournament.isFinalized && !!onScoreUpdate;
+  const singles = isSinglesEvent(tournament.eventType);
+  const entryLabel = singles ? 'Players' : 'Teams';
+  const teamCount = tournament.teams.length;
+  const isGroupEight = isGroupStageTournament(tournament);
+  const hasSinglePoolKnockout = !isGroupEight && (teamCount === 4 || teamCount === 6);
+
   const courts = useMemo(() => getCourtNumbers(tournament), [tournament]);
   const mainCourt = courts[0] ?? 1;
   const consolationCourt = courts[1] ?? 2;
-  const g1Standings = useMemo(() => getGroupStandings(tournament, 1), [tournament]);
-  const g2Standings = useMemo(() => getGroupStandings(tournament, 2), [tournament]);
 
+  // 8-team 2-group data
+  const g1Standings = useMemo(
+    () => (isGroupEight ? getGroupStandings(tournament, 1) : []),
+    [tournament, isGroupEight]
+  );
+  const g2Standings = useMemo(
+    () => (isGroupEight ? getGroupStandings(tournament, 2) : []),
+    [tournament, isGroupEight]
+  );
+  const g1Teams = useMemo(
+    () =>
+      isGroupEight
+        ? tournament.teams.filter((t) => getTeamGroup(t.id) === 1).sort((a, b) => a.id - b.id)
+        : [],
+    [tournament.teams, isGroupEight]
+  );
+  const g2Teams = useMemo(
+    () =>
+      isGroupEight
+        ? tournament.teams.filter((t) => getTeamGroup(t.id) === 2).sort((a, b) => a.id - b.id)
+        : [],
+    [tournament.teams, isGroupEight]
+  );
   const g1Matches = useMemo(
     () =>
-      tournament.matches.filter(
-        (m) => !m.stage && getTeamGroup(m.teamAId) === 1 && getTeamGroup(m.teamBId) === 1
-      ),
-    [tournament.matches]
+      isGroupEight
+        ? tournament.matches.filter(
+            (m) => !m.stage && getTeamGroup(m.teamAId) === 1 && getTeamGroup(m.teamBId) === 1
+          )
+        : [],
+    [tournament.matches, isGroupEight]
   );
   const g2Matches = useMemo(
     () =>
-      tournament.matches.filter(
-        (m) => !m.stage && getTeamGroup(m.teamAId) === 2 && getTeamGroup(m.teamBId) === 2
-      ),
-    [tournament.matches]
+      isGroupEight
+        ? tournament.matches.filter(
+            (m) => !m.stage && getTeamGroup(m.teamAId) === 2 && getTeamGroup(m.teamBId) === 2
+          )
+        : [],
+    [tournament.matches, isGroupEight]
+  );
+
+  // Single-pool data (4, 5, 6, 7, 9, or legacy 28-match 8)
+  const allTeamsInOrder = useMemo(
+    () => [...tournament.teams].sort((a, b) => a.id - b.id),
+    [tournament.teams]
+  );
+  const singlePoolMatches = useMemo(
+    () => (isGroupEight ? [] : tournament.matches.filter((m) => !m.stage)),
+    [tournament.matches, isGroupEight]
+  );
+  const singlePoolStandings = useMemo(
+    () => (isGroupEight ? [] : getPoolStandings(tournament)),
+    [tournament, isGroupEight]
   );
 
   const g1Complete = g1Matches.length === 6 && g1Matches.every((m) => m.completed);
   const g2Complete = g2Matches.length === 6 && g2Matches.every((m) => m.completed);
   const g1AnyPlayed = g1Matches.some((m) => m.completed);
   const g2AnyPlayed = g2Matches.some((m) => m.completed);
+
+  const singlePoolComplete =
+    singlePoolMatches.length > 0 && singlePoolMatches.every((m) => m.completed);
+  const singlePoolAnyPlayed = singlePoolMatches.some((m) => m.completed);
 
   const resolveGroupSeed = (group: GroupNumber, seedIndex: number, ordinal: string): SlotResolution => {
     const standings = group === 1 ? g1Standings : g2Standings;
@@ -482,6 +649,18 @@ export default function BracketView({
       return { kind: 'locked', team: row.team, seedTag: `G${group} #${seedIndex + 1}` };
     }
     if (anyPlayed && row) {
+      return { kind: 'projected', placeholder, team: row.team };
+    }
+    return { kind: 'tbd', placeholder };
+  };
+
+  const resolveSinglePoolSeed = (seedIndex: number, ordinal: string): SlotResolution => {
+    const row = singlePoolStandings[seedIndex];
+    const placeholder = `${ordinal} Seed`;
+    if (singlePoolComplete && row) {
+      return { kind: 'locked', team: row.team, seedTag: `Seed #${seedIndex + 1}` };
+    }
+    if (singlePoolAnyPlayed && row) {
       return { kind: 'projected', placeholder, team: row.team };
     }
     return { kind: 'tbd', placeholder };
@@ -562,73 +741,288 @@ export default function BracketView({
   }, [modalMatchId]);
 
   const showFinalize = !!onFinalize && isTournamentComplete(tournament) && !tournament.isFinalized;
+  const lastLabel = TEAM_LABELS[Math.max(0, teamCount - 1)] ?? 'A';
+  const courtsSummary =
+    courts.length === 1 ? `Court ${courts[0]}` : `Courts ${courts.join(', ')}`;
+
+  const matrixSectionTitle = isGroupEight ? 'Group Stage' : 'Round Robin Matrix';
+  const matrixSectionSubtitle = isGroupEight
+    ? 'Round-robin within each group on its own court. Top 2 advance to Main Bracket (1–4); bottom 2 advance to Consolation (5–8).'
+    : teamCount === 4
+      ? 'Each pair plays once (6 games), seeding 1st vs 4th and 2nd vs 3rd in the Playoff Bracket.'
+      : teamCount === 6
+        ? 'Each pair plays once (15 games). Top 4 advance to the Playoff Bracket (1st vs 4th, 2nd vs 3rd); 5th & 6th lock after round robin.'
+        : teamCount === 5
+          ? 'Double round-robin — each pair meets twice (G1 & G2, 20 games total).'
+          : `Each pair plays once (${singlePoolMatches.length} games total).`;
 
   return (
     <div className={`bracket-view-root ${embedded ? 'is-embedded' : ''}`}>
       <div className="bracket-view-container">
-        {/* Group Matrix Section */}
+        {/* Matrix Grid Section */}
         <div className="bracket-section">
           <div className="bracket-section-header">
             <div>
-              <h2 className="bracket-section-title">Group Stage</h2>
-              <p className="bracket-section-subtitle">
-                Round-robin within each group. Top 2 advance to Main Bracket (1–4); bottom 2 advance to Consolation (5–8).
-              </p>
+              <h2 className="bracket-section-title">{matrixSectionTitle}</h2>
+              <p className="bracket-section-subtitle">{matrixSectionSubtitle}</p>
             </div>
             {canEdit && (
-              <span className="bracket-edit-hint">Tap a match cell or bracket game to score</span>
+              <span className="bracket-edit-hint">
+                Tap a match cell{isGroupEight || hasSinglePoolKnockout ? ' or bracket game' : ''} to score
+              </span>
             )}
           </div>
 
-          <div className="bracket-groups-grid">
-            <GroupMatrixCard
-              tournament={tournament}
-              group={1}
-              standings={g1Standings}
-              canEdit={canEdit}
-              onSelectMatch={setModalMatchId}
-              onSelectTeam={setSelectedTeamId}
-            />
-            <GroupMatrixCard
-              tournament={tournament}
-              group={2}
-              standings={g2Standings}
-              canEdit={canEdit}
-              onSelectMatch={setModalMatchId}
-              onSelectTeam={setSelectedTeamId}
-            />
-          </div>
+          {isGroupEight ? (
+            <>
+              <div className="bracket-groups-grid">
+                <PoolMatrixCard
+                  tournament={tournament}
+                  title="Group 1"
+                  subtitle={`${entryLabel} A–D · Court ${mainCourt}`}
+                  teamsInOrder={g1Teams}
+                  poolMatches={g1Matches}
+                  standings={g1Standings}
+                  canEdit={canEdit}
+                  onSelectMatch={setModalMatchId}
+                  onSelectTeam={setSelectedTeamId}
+                />
+                <PoolMatrixCard
+                  tournament={tournament}
+                  title="Group 2"
+                  subtitle={`${entryLabel} E–H · Court ${consolationCourt}`}
+                  teamsInOrder={g2Teams}
+                  poolMatches={g2Matches}
+                  standings={g2Standings}
+                  canEdit={canEdit}
+                  onSelectMatch={setModalMatchId}
+                  onSelectTeam={setSelectedTeamId}
+                />
+              </div>
 
-          <div className="bracket-legend">
-            <span className="bracket-legend-item">
-              <span className="bracket-rank-pill is-main">1–2</span>
-              Main Playoff Bracket (1st–4th)
-            </span>
-            <span className="bracket-legend-item">
-              <span className="bracket-rank-pill is-consolation">3–4</span>
-              Consolation Bracket (5th–8th)
-            </span>
-          </div>
+              <div className="bracket-legend">
+                <span className="bracket-legend-item">
+                  <span className="bracket-rank-pill is-main">1–2</span>
+                  Main Playoff Bracket (1st–4th · Court {mainCourt})
+                </span>
+                <span className="bracket-legend-item">
+                  <span className="bracket-rank-pill is-consolation">3–4</span>
+                  Consolation Bracket (5th–8th · Court {consolationCourt})
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <PoolMatrixCard
+                tournament={tournament}
+                title={teamCount === 5 ? 'Double Round Robin' : 'Round Robin'}
+                subtitle={`${entryLabel} A–${lastLabel} · ${courtsSummary}`}
+                teamsInOrder={allTeamsInOrder}
+                poolMatches={singlePoolMatches}
+                standings={singlePoolStandings}
+                canEdit={canEdit}
+                onSelectMatch={setModalMatchId}
+                onSelectTeam={setSelectedTeamId}
+              />
+
+              {hasSinglePoolKnockout && (
+                <div className="bracket-legend">
+                  <span className="bracket-legend-item">
+                    <span className="bracket-rank-pill is-main">1–4</span>
+                    Advance to Playoff Bracket (1st vs 4th, 2nd vs 3rd)
+                  </span>
+                  {teamCount === 6 && (
+                    <span className="bracket-legend-item">
+                      <span className="bracket-rank-pill">5–6</span>
+                      5th & 6th Place locked after Round Robin
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
 
-        {/* Playoff Brackets Section */}
-        <div className="bracket-section">
-          <div className="bracket-section-header">
-            <div>
-              <h2 className="bracket-section-title">Playoff Brackets</h2>
-              <p className="bracket-section-subtitle">
-                Crossover semifinals followed by placement finals for 1st–4th and 5th–8th.
-              </p>
+        {/* Playoff Brackets / Round-Robin Podium Section */}
+        {isGroupEight ? (
+          <div className="bracket-section">
+            <div className="bracket-section-header">
+              <div>
+                <h2 className="bracket-section-title">Playoff Brackets</h2>
+                <p className="bracket-section-subtitle">
+                  Crossover semifinals followed by placement finals on dedicated courts.
+                </p>
+              </div>
+            </div>
+
+            <div className="bracket-stages-stack">
+              {/* Main Bracket (1st - 4th) */}
+              <section className="bracket-stage-card is-main" aria-label="Main Playoff Bracket">
+                <div className="bracket-stage-header">
+                  <h3 className="bracket-stage-title">Main Playoff Bracket</h3>
+                  <span className="bracket-stage-badge is-main">
+                    Court {mainCourt} · 1st – 4th Place
+                  </span>
+                </div>
+
+                <div className="bracket-tree-layout">
+                  <div className="bracket-tree-primary">
+                    <div className="bracket-tree-semi-top">
+                      <BracketMatchNode
+                        title="Semifinal 1"
+                        match={mainSemis[0]}
+                        slotA={resolveGroupSeed(1, 0, '1st')}
+                        slotB={resolveGroupSeed(2, 1, '2nd')}
+                        seedTagA="G1 #1"
+                        seedTagB="G2 #2"
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="main"
+                      />
+                    </div>
+                    <div className="bracket-tree-semi-bottom">
+                      <BracketMatchNode
+                        title="Semifinal 2"
+                        match={mainSemis[1]}
+                        slotA={resolveGroupSeed(2, 0, '1st')}
+                        slotB={resolveGroupSeed(1, 1, '2nd')}
+                        seedTagA="G2 #1"
+                        seedTagB="G1 #2"
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="main"
+                      />
+                    </div>
+                    <div className="bracket-tree-connector-top" aria-hidden="true" />
+                    <div className="bracket-tree-connector-bottom" aria-hidden="true" />
+                    <div className="bracket-tree-final">
+                      <BracketMatchNode
+                        title="Championship Final"
+                        placeTag="1st / 2nd"
+                        match={mainFinal}
+                        slotA={resolveSemiOutcome(mainSemis[0], 'winner', 'Winner Semifinal 1')}
+                        slotB={resolveSemiOutcome(mainSemis[1], 'winner', 'Winner Semifinal 2')}
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="main"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bracket-tree-placement">
+                    <div className="bracket-tree-placement-spacer" aria-hidden="true" />
+                    <div className="bracket-tree-placement-card">
+                      <BracketMatchNode
+                        title="3rd Place Match"
+                        placeTag="3rd / 4th"
+                        match={thirdMatch}
+                        slotA={resolveSemiOutcome(mainSemis[0], 'loser', 'Loser Semifinal 1')}
+                        slotB={resolveSemiOutcome(mainSemis[1], 'loser', 'Loser Semifinal 2')}
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="main"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Consolation Bracket (5th - 8th) */}
+              <section className="bracket-stage-card is-consolation" aria-label="Consolation Bracket">
+                <div className="bracket-stage-header">
+                  <h3 className="bracket-stage-title">Consolation Bracket</h3>
+                  <span className="bracket-stage-badge is-consolation">
+                    Court {consolationCourt} · 5th – 8th Place
+                  </span>
+                </div>
+
+                <div className="bracket-tree-layout">
+                  <div className="bracket-tree-primary">
+                    <div className="bracket-tree-semi-top">
+                      <BracketMatchNode
+                        title="Consolation Semi 1"
+                        match={consSemis[0]}
+                        slotA={resolveGroupSeed(1, 2, '3rd')}
+                        slotB={resolveGroupSeed(2, 3, '4th')}
+                        seedTagA="G1 #3"
+                        seedTagB="G2 #4"
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="consolation"
+                      />
+                    </div>
+                    <div className="bracket-tree-semi-bottom">
+                      <BracketMatchNode
+                        title="Consolation Semi 2"
+                        match={consSemis[1]}
+                        slotA={resolveGroupSeed(2, 2, '3rd')}
+                        slotB={resolveGroupSeed(1, 3, '4th')}
+                        seedTagA="G2 #3"
+                        seedTagB="G1 #4"
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="consolation"
+                      />
+                    </div>
+                    <div className="bracket-tree-connector-top" aria-hidden="true" />
+                    <div className="bracket-tree-connector-bottom" aria-hidden="true" />
+                    <div className="bracket-tree-final">
+                      <BracketMatchNode
+                        title="5th Place Match"
+                        placeTag="5th / 6th"
+                        match={fifthMatch}
+                        slotA={resolveSemiOutcome(consSemis[0], 'winner', 'Winner Cons. Semi 1')}
+                        slotB={resolveSemiOutcome(consSemis[1], 'winner', 'Winner Cons. Semi 2')}
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="consolation"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bracket-tree-placement">
+                    <div className="bracket-tree-placement-spacer" aria-hidden="true" />
+                    <div className="bracket-tree-placement-card">
+                      <BracketMatchNode
+                        title="7th Place Match"
+                        placeTag="7th / 8th"
+                        match={seventhMatch}
+                        slotA={resolveSemiOutcome(consSemis[0], 'loser', 'Loser Cons. Semi 1')}
+                        slotB={resolveSemiOutcome(consSemis[1], 'loser', 'Loser Cons. Semi 2')}
+                        tournament={tournament}
+                        canEdit={canEdit}
+                        onSelectMatch={setModalMatchId}
+                        highlightTone="consolation"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
             </div>
           </div>
+        ) : hasSinglePoolKnockout ? (
+          <div className="bracket-section">
+            <div className="bracket-section-header">
+              <div>
+                <h2 className="bracket-section-title">Playoff Bracket</h2>
+                <p className="bracket-section-subtitle">
+                  Semifinals (1st vs 4th, 2nd vs 3rd) followed by the Championship Final and 3rd Place Match.
+                </p>
+              </div>
+            </div>
 
-          <div className="bracket-stages-stack">
-            {/* Main Bracket (1st - 4th) */}
-            <section className="bracket-stage-card is-main" aria-label="Main Playoff Bracket">
+            <section className="bracket-stage-card is-main bracket-stage-single" aria-label="Playoff Bracket">
               <div className="bracket-stage-header">
-                <h3 className="bracket-stage-title">Main Playoff Bracket</h3>
+                <h3 className="bracket-stage-title">Playoff Bracket</h3>
                 <span className="bracket-stage-badge is-main">
-                  Court {mainCourt} · 1st – 4th Place
+                  {courtsSummary} · 1st – 4th Place
                 </span>
               </div>
 
@@ -636,12 +1030,12 @@ export default function BracketView({
                 <div className="bracket-tree-primary">
                   <div className="bracket-tree-semi-top">
                     <BracketMatchNode
-                      title="Semifinal 1"
+                      title="Semifinal 1 · 1st vs 4th"
                       match={mainSemis[0]}
-                      slotA={resolveGroupSeed(1, 0, '1st')}
-                      slotB={resolveGroupSeed(2, 1, '2nd')}
-                      seedTagA="G1 #1"
-                      seedTagB="G2 #2"
+                      slotA={resolveSinglePoolSeed(0, '1st')}
+                      slotB={resolveSinglePoolSeed(3, '4th')}
+                      seedTagA="Seed #1"
+                      seedTagB="Seed #4"
                       tournament={tournament}
                       canEdit={canEdit}
                       onSelectMatch={setModalMatchId}
@@ -650,12 +1044,12 @@ export default function BracketView({
                   </div>
                   <div className="bracket-tree-semi-bottom">
                     <BracketMatchNode
-                      title="Semifinal 2"
+                      title="Semifinal 2 · 2nd vs 3rd"
                       match={mainSemis[1]}
-                      slotA={resolveGroupSeed(2, 0, '1st')}
-                      slotB={resolveGroupSeed(1, 1, '2nd')}
-                      seedTagA="G2 #1"
-                      seedTagB="G1 #2"
+                      slotA={resolveSinglePoolSeed(1, '2nd')}
+                      slotB={resolveSinglePoolSeed(2, '3rd')}
+                      seedTagA="Seed #2"
+                      seedTagB="Seed #3"
                       tournament={tournament}
                       canEdit={canEdit}
                       onSelectMatch={setModalMatchId}
@@ -697,83 +1091,13 @@ export default function BracketView({
                 </div>
               </div>
             </section>
-
-            {/* Consolation Bracket (5th - 8th) */}
-            <section className="bracket-stage-card is-consolation" aria-label="Consolation Bracket">
-              <div className="bracket-stage-header">
-                <h3 className="bracket-stage-title">Consolation Bracket</h3>
-                <span className="bracket-stage-badge is-consolation">
-                  Court {consolationCourt} · 5th – 8th Place
-                </span>
-              </div>
-
-              <div className="bracket-tree-layout">
-                <div className="bracket-tree-primary">
-                  <div className="bracket-tree-semi-top">
-                    <BracketMatchNode
-                      title="Consolation Semi 1"
-                      match={consSemis[0]}
-                      slotA={resolveGroupSeed(1, 2, '3rd')}
-                      slotB={resolveGroupSeed(2, 3, '4th')}
-                      seedTagA="G1 #3"
-                      seedTagB="G2 #4"
-                      tournament={tournament}
-                      canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
-                      highlightTone="consolation"
-                    />
-                  </div>
-                  <div className="bracket-tree-semi-bottom">
-                    <BracketMatchNode
-                      title="Consolation Semi 2"
-                      match={consSemis[1]}
-                      slotA={resolveGroupSeed(2, 2, '3rd')}
-                      slotB={resolveGroupSeed(1, 3, '4th')}
-                      seedTagA="G2 #3"
-                      seedTagB="G1 #4"
-                      tournament={tournament}
-                      canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
-                      highlightTone="consolation"
-                    />
-                  </div>
-                  <div className="bracket-tree-connector-top" aria-hidden="true" />
-                  <div className="bracket-tree-connector-bottom" aria-hidden="true" />
-                  <div className="bracket-tree-final">
-                    <BracketMatchNode
-                      title="5th Place Match"
-                      placeTag="5th / 6th"
-                      match={fifthMatch}
-                      slotA={resolveSemiOutcome(consSemis[0], 'winner', 'Winner Cons. Semi 1')}
-                      slotB={resolveSemiOutcome(consSemis[1], 'winner', 'Winner Cons. Semi 2')}
-                      tournament={tournament}
-                      canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
-                      highlightTone="consolation"
-                    />
-                  </div>
-                </div>
-
-                <div className="bracket-tree-placement">
-                  <div className="bracket-tree-placement-spacer" aria-hidden="true" />
-                  <div className="bracket-tree-placement-card">
-                    <BracketMatchNode
-                      title="7th Place Match"
-                      placeTag="7th / 8th"
-                      match={seventhMatch}
-                      slotA={resolveSemiOutcome(consSemis[0], 'loser', 'Loser Cons. Semi 1')}
-                      slotB={resolveSemiOutcome(consSemis[1], 'loser', 'Loser Cons. Semi 2')}
-                      tournament={tournament}
-                      canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
-                      highlightTone="consolation"
-                    />
-                  </div>
-                </div>
-              </div>
-            </section>
           </div>
-        </div>
+        ) : (
+          <RoundRobinPodiumSection
+            tournament={tournament}
+            onSelectTeam={setSelectedTeamId}
+          />
+        )}
 
         {!embedded && (showFinalize || tournament.isFinalized) && (
           <div className="bracket-footer-actions">

@@ -1118,6 +1118,114 @@ export function seedGroupTeams(tournament: Tournament, group: GroupNumber): Team
   return getGroupStandings(tournament, group).map((row) => row.team);
 }
 
+export interface PoolStandingRow {
+  team: Team;
+  wins: number;
+  losses: number;
+  pointsFor: number;
+  pointsAgainst: number;
+  pointDiff: number;
+  played: number;
+  seed: number;
+  rank?: number;
+  advancement?: 'main' | 'consolation' | 'eliminated';
+}
+
+/** Round-robin matrix standings for single-pool formats (4, 5, 6, 7, 9, or legacy 28-match 8 teams). */
+export function getPoolStandings(tournament: Tournament): PoolStandingRow[] {
+  const poolTeams = tournament.teams;
+  const poolMatches = tournament.matches.filter((match) => !match.stage);
+  const hasPlayoffs = poolTeams.length === 4 || poolTeams.length === 6;
+
+  const statsById = new Map<
+    number,
+    { wins: number; losses: number; pointsFor: number; pointsAgainst: number; pointDiff: number; played: number }
+  >();
+  for (const team of poolTeams) {
+    statsById.set(team.id, { wins: 0, losses: 0, pointsFor: 0, pointsAgainst: 0, pointDiff: 0, played: 0 });
+  }
+
+  for (const match of poolMatches) {
+    if (!match.completed || match.scoreA == null || match.scoreB == null) continue;
+    const statsA = statsById.get(match.teamAId);
+    const statsB = statsById.get(match.teamBId);
+    const aWon = (match.winnerTeam ?? getWinnerTeam(match.scoreA, match.scoreB)) === 'A';
+    if (statsA) {
+      statsA.played += 1;
+      statsA.pointsFor += match.scoreA;
+      statsA.pointsAgainst += match.scoreB;
+      statsA.pointDiff = statsA.pointsFor - statsA.pointsAgainst;
+      if (aWon) statsA.wins += 1;
+      else statsA.losses += 1;
+    }
+    if (statsB) {
+      statsB.played += 1;
+      statsB.pointsFor += match.scoreB;
+      statsB.pointsAgainst += match.scoreA;
+      statsB.pointDiff = statsB.pointsFor - statsB.pointsAgainst;
+      if (!aWon) statsB.wins += 1;
+      else statsB.losses += 1;
+    }
+  }
+
+  const sorted = [...poolTeams].sort((a, b) => {
+    const left = statsById.get(a.id)!;
+    const right = statsById.get(b.id)!;
+    if (right.wins !== left.wins) return right.wins - left.wins;
+    if (right.pointDiff !== left.pointDiff) return right.pointDiff - left.pointDiff;
+    const winner = headToHeadWinner(poolMatches, a.id, b.id);
+    if (winner === a.id) return -1;
+    if (winner === b.id) return 1;
+    if (right.pointsFor !== left.pointsFor) return right.pointsFor - left.pointsFor;
+    return a.id - b.id;
+  });
+
+  const anyPlayed = poolMatches.some((match) => match.completed);
+  const poolComplete = poolMatches.length > 0 && poolMatches.every((match) => match.completed);
+
+  const rows: PoolStandingRow[] = [];
+  for (let index = 0; index < sorted.length; index++) {
+    const team = sorted[index];
+    const stats = statsById.get(team.id)!;
+    let rank: number | undefined;
+    if (anyPlayed) {
+      if (hasPlayoffs) {
+        if (poolComplete) {
+          rank = index + 1;
+        } else if (index > 0) {
+          const prev = rows[index - 1];
+          const tied =
+            prev.wins === stats.wins &&
+            prev.pointDiff === stats.pointDiff &&
+            prev.pointsFor === stats.pointsFor &&
+            headToHeadWinner(poolMatches, prev.team.id, team.id) == null;
+          rank = tied ? prev.rank : index + 1;
+        } else {
+          rank = 1;
+        }
+      } else if (
+        index > 0 &&
+        rows[index - 1].wins === stats.wins &&
+        rows[index - 1].pointDiff === stats.pointDiff
+      ) {
+        rank = rows[index - 1].rank;
+      } else {
+        rank = index + 1;
+      }
+    }
+
+    rows.push({
+      team,
+      ...stats,
+      seed: index + 1,
+      rank,
+      advancement: anyPlayed && hasPlayoffs ? (index < 4 ? 'main' : 'eliminated') : undefined,
+    });
+  }
+
+  return rows;
+}
+
 /** Round-robin order used to fill the 4-, 6-, and 8-team bracket. Playoff games stay out of this sort. Ties break on head-to-head, then points scored, then team id. */
 export function seedTeams(tournament: Tournament): Team[] {
   if (isGroupStageTournament(tournament)) {

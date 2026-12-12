@@ -14,7 +14,6 @@ import {
   type QueueCard,
   courtCountForTeams,
   getRankedTeams,
-  isGroupStageTournament,
   isSinglesEvent,
   isTournamentComplete,
   playingNowTitle,
@@ -30,14 +29,7 @@ import QueueExplainModal from '@/components/matches/QueueExplainModal';
 
 type SpectatorTab = 'playing' | 'queue' | 'completed' | 'bracket' | 'ranking';
 
-const BASE_TABS: { id: SpectatorTab; label: string }[] = [
-  { id: 'playing', label: 'Playing Now' },
-  { id: 'queue', label: 'Queue' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'ranking', label: 'Ranking' },
-];
-
-const BRACKET_TABS: { id: SpectatorTab; label: string }[] = [
+const TABS: { id: SpectatorTab; label: string }[] = [
   { id: 'playing', label: 'Playing Now' },
   { id: 'queue', label: 'Queue' },
   { id: 'completed', label: 'Completed' },
@@ -178,13 +170,9 @@ export default function SpectatorView({
   const onViewingPlayingNowRef = useRef(onViewingPlayingNow);
   onViewingPlayingNowRef.current = onViewingPlayingNow;
 
-  const showBracket = isGroupStageTournament(tournament);
-  const tabs = showBracket ? BRACKET_TABS : BASE_TABS;
-  const activeTab: SpectatorTab = !showBracket && tab === 'bracket' ? 'playing' : tab;
-
   useEffect(() => {
-    onViewingPlayingNowRef.current?.(activeTab === 'playing');
-  }, [activeTab]);
+    onViewingPlayingNowRef.current?.(tab === 'playing');
+  }, [tab]);
 
   const selectTab = (next: SpectatorTab) => {
     setTab(next);
@@ -249,7 +237,7 @@ export default function SpectatorView({
   }, [editMatchId]);
 
   let pane: ReactNode;
-  switch (activeTab) {
+  switch (tab) {
     case 'playing':
       pane = (
         <>
@@ -369,7 +357,7 @@ export default function SpectatorView({
       );
       break;
     default: {
-      const unreachable: never = activeTab;
+      const unreachable: never = tab;
       pane = unreachable;
     }
   }
@@ -389,16 +377,13 @@ export default function SpectatorView({
             Home
           </span>
         </div>
-        <nav
-          className={`spectator-nav ${showBracket ? 'spectator-nav-5' : ''}`}
-          aria-label="Tournament"
-        >
-          {tabs.map((item) => (
+        <nav className="spectator-nav spectator-nav-5" aria-label="Tournament">
+          {TABS.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`spectator-tab ${activeTab === item.id ? 'spectator-tab-active' : ''}`}
-              aria-current={activeTab === item.id ? 'page' : undefined}
+              className={`spectator-tab ${tab === item.id ? 'spectator-tab-active' : ''}`}
+              aria-current={tab === item.id ? 'page' : undefined}
               onClick={() => selectTab(item.id)}
             >
               {item.label}
@@ -406,7 +391,7 @@ export default function SpectatorView({
           ))}
         </nav>
       </header>
-      <div className={`spectator-scroll spectator-pane-${activeTab}`}>
+      <div className={`spectator-scroll spectator-pane-${tab}`}>
         <div className="spectator-pane">{pane}</div>
       </div>
       <TeamSummaryModal

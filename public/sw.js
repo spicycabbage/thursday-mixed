@@ -1,4 +1,4 @@
-const CACHE = 'thursday-mixed-v5';
+const CACHE = 'thursday-mixed-v6';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
