@@ -149,14 +149,13 @@ export default function MatchCard({
     const statusClass = isCompleted ? 'match-mini-completed' : 'match-mini-future';
 
     const stageLabel = playoffMatchLabel(match, tournament.matches);
-    const matchLabel =
-      queueLabel ??
-      stageLabel ??
-      (labelMode === 'sequential'
+    const numberLabel =
+      labelMode === 'sequential'
         ? match.matchNumber
           ? `Match ${match.matchNumber}`
           : ''
-        : `Round ${match.round}`);
+        : `Round ${match.round}`;
+    const matchLabel = queueLabel ?? [numberLabel, stageLabel].filter(Boolean).join(' · ');
     const timeLabel = isCompleted ? formatMatchWindow(match.startedAt, match.endedAt) : null;
 
     const side = (
@@ -239,7 +238,13 @@ export default function MatchCard({
         ? 'match-mini-active'
         : 'match-mini-future';
     const stageLabel = playoffMatchLabel(match, tournament.matches);
-    const matchLabel = stageLabel ?? (labelMode === 'sequential' ? (match.matchNumber ? `#${match.matchNumber}` : '') : `R${match.round}`);
+    const numberLabel =
+      labelMode === 'sequential'
+        ? match.matchNumber
+          ? `#${match.matchNumber}`
+          : ''
+        : `R${match.round}`;
+    const matchLabel = [numberLabel, stageLabel].filter(Boolean).join(' · ');
     const miniCourtLabel = formatCourtLabel(match.court, true);
     const body = (
       <>

@@ -353,17 +353,33 @@ export async function assembleTournament(id: string): Promise<Tournament | null>
 
   const row = rows[0];
   if (!row) return null;
-  const needsNumbers = row.matches.some((match) => Number(match.court) > 0 && !(Number(match.match_number) > 0));
+  const dbNumbers = new Map(row.matches.map((match) => [Number(match.id), Number(match.match_number) || 0]));
   const tournament = buildTournamentFromRows(row.tournament, row.players, row.matches);
-  if (needsNumbers) await persistMatchNumbers(id, tournament.matches);
-  if (!tournament.isFinalized && syncPlayoffBracket(tournament)) {
+  if (!tournament.isFinalized) {
+    const beforeCourts = snapshotMatchCourts(tournament.matches);
+    const bracketChanged = syncPlayoffBracket(tournament);
     syncPlayingCourts(tournament);
-    if (tournament.startedAt) stampOpenMatchStarts(tournament, new Date().toISOString());
-    await persistPlayoffMatches(id, tournament.matches);
-    await persistMatchCourts(id, tournament.matches);
-    await persistMatchNumbers(id, tournament.matches);
-    if (tournament.startedAt) await persistOpenMatchStarts(id, new Date());
-    await sql`update tournaments set current_round = ${tournament.currentRound} where id = ${id}`;
+    const needsOpenStarts =
+      !!tournament.startedAt &&
+      tournament.matches.some((match) => !match.completed && match.court > 0 && !match.startedAt);
+    const now = new Date();
+    if (needsOpenStarts) stampOpenMatchStarts(tournament, now.toISOString());
+
+    if (bracketChanged) {
+      await persistPlayoffMatches(id, tournament.matches);
+      await sql`update tournaments set current_round = ${tournament.currentRound} where id = ${id}`;
+    }
+    await persistMatchCourts(id, tournament.matches, beforeCourts);
+    const numbersChanged = tournament.matches.some(
+      (match) => (match.matchNumber ?? 0) !== (dbNumbers.get(match.id) ?? 0)
+    );
+    if (numbersChanged) await persistMatchNumbers(id, tournament.matches);
+    if (needsOpenStarts) await persistOpenMatchStarts(id, now);
+  } else {
+    const numbersChanged = tournament.matches.some(
+      (match) => (match.matchNumber ?? 0) !== (dbNumbers.get(match.id) ?? 0)
+    );
+    if (numbersChanged) await persistMatchNumbers(id, tournament.matches);
   }
   return tournament;
 }

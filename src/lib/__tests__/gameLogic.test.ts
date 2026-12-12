@@ -1233,14 +1233,37 @@ describe('Game Logic', () => {
       expect(afterMainSemiRequeue.matches.some((m) => m.stage === 'seventh')).toBe(true);
     });
 
-    it('numbers a queued match if scored directly from Bracket View before reaching a court', () => {
-      const tournament = createTournament(eightTeams);
+    it('numbers a queued match if scored directly from Bracket View before reaching a court, and numbers every new spotlight and playoff match', () => {
+      let tournament = startTournament(createTournament(eightTeams), '2026-12-12T23:00:00.000Z');
+      expect(tournament.startedAt).toBe('2026-12-12T23:00:00.000Z');
+      // Both open spotlight courts have matchNumber 1 & 2 and startedAt stamped
+      const initialPlaying = getDesktopSpotlightMatches(tournament.matches, 2).spotlight;
+      expect(initialPlaying.map((m) => m.matchNumber)).toEqual([1, 2]);
+      expect(initialPlaying.every((m) => m.startedAt === '2026-12-12T23:00:00.000Z')).toBe(true);
+
+      // Score a queued match out of order (as if clicked in Bracket View matrix)
       const queued = tournament.matches.find((m) => m.court === 0 && !m.completed)!;
       expect(queued.matchNumber).toBeUndefined();
-      const scored = updateMatchScore(tournament, queued.id, 21, 14);
-      const updated = scored.matches.find((m) => m.id === queued.id)!;
-      expect(updated.completed).toBe(true);
-      expect(updated.matchNumber).toBeGreaterThan(0);
+      tournament = updateMatchScore(tournament, queued.id, 21, 14);
+      const updatedQueued = tournament.matches.find((m) => m.id === queued.id)!;
+      expect(updatedQueued.completed).toBe(true);
+      expect(updatedQueued.matchNumber).toBe(3);
+
+      // Score all remaining matches (including playoffs) and verify every Playing Now match has a matchNumber
+      let guard = 0;
+      while (!isTournamentComplete(tournament) && guard++ < 40) {
+        const { spotlight } = getDesktopSpotlightMatches(tournament.matches, 2);
+        expect(spotlight.length).toBeGreaterThan(0);
+        for (const onCourt of spotlight) {
+          expect(onCourt.matchNumber).toBeGreaterThan(0);
+          expect(onCourt.court).toBeGreaterThan(0);
+          expect(onCourt.startedAt).toBeTruthy();
+        }
+        tournament = updateMatchScore(tournament, spotlight[0].id, 21, 16);
+      }
+      expect(isTournamentComplete(tournament)).toBe(true);
+      const allNumbers = tournament.matches.map((m) => m.matchNumber ?? 0).sort((a, b) => a - b);
+      expect(allNumbers).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     });
 
     it('preserves legacy 28-match 8-team round-robin tournaments without adding playoffs', () => {

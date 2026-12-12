@@ -3727,6 +3727,61 @@ button.rank-entry-button {
   }
 }
 
+.tournament-start-btn {
+  border: none;
+  border-radius: 0.5rem;
+  background: #16a34a;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.65rem 1.4rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s;
+}
+
+.tournament-start-btn:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.tournament-start-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.bracket-start-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.9rem 1.15rem;
+  border-radius: 0.75rem;
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+
+.bracket-start-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.bracket-start-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.bracket-start-sub {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
 /* Header Match View / Bracket View toggle */
 .tournament-view-toggle {
   align-items: center;

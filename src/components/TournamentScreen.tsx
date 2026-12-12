@@ -65,6 +65,7 @@ export default function TournamentScreen({
   }
   const latestTournamentRef = useRef<Tournament | null>(null);
   const pendingWritesRef = useRef(0);
+  const writeEpochRef = useRef(0);
   const unsavedScoreIdsRef = useRef(new Set<number>());
   const refreshFromServerRef = useRef<() => Promise<void>>(async () => {});
   const realtimeLiveRef = useRef(false);
@@ -139,10 +140,12 @@ export default function TournamentScreen({
   applyRemoteRef.current = applyRemoteTournament;
 
   refreshFromServerRef.current = async () => {
+    const epoch = writeEpochRef.current;
     try {
       const res = await fetch(`/api/tournaments/${id}`, { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok || writeEpochRef.current !== epoch) return;
       const remote = (await res.json()) as Tournament | null;
+      if (writeEpochRef.current !== epoch) return;
       lastServerSyncRef.current = Date.now();
       if (remote) applyRemoteTournament(remote);
     } catch {}
@@ -150,10 +153,12 @@ export default function TournamentScreen({
 
   const beginWrite = () => {
     pendingWritesRef.current += 1;
+    writeEpochRef.current += 1;
   };
 
   const endWrite = () => {
     pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+    writeEpochRef.current += 1;
     if (canApplyRemoteTournament(pendingWritesRef.current, unsavedScoreIdsRef.current.size)) {
       void refreshFromServerRef.current();
     }
@@ -522,6 +527,7 @@ export default function TournamentScreen({
   }
 
   const isPlayersEditable = !tournament.matches.some((m) => m.completed);
+  const canStart = !tournament.startedAt && !tournament.isFinalized;
 
   if (!tabletLayout) {
     return (
@@ -532,6 +538,8 @@ export default function TournamentScreen({
             canEditScores={isAdmin}
             onScoreUpdate={handleScoreUpdate}
             onUnsavedScoreChange={handleUnsavedScoreChange}
+            onStart={isAdmin && canStart ? handleStartTournament : undefined}
+            startDisabled={starting}
             onViewingPlayingNow={(viewing) => {
               spectatorPlayingRef.current = viewing;
             }}
@@ -556,6 +564,8 @@ export default function TournamentScreen({
           onRequeue={handleRequeue}
           onFinalize={handleFinalizeTournament}
           onUnsavedScoreChange={handleUnsavedScoreChange}
+          onStart={canStart ? handleStartTournament : undefined}
+          startDisabled={starting}
         />
       ) : (
         <div className="tournament-tab-scroll">
@@ -584,7 +594,7 @@ export default function TournamentScreen({
                 onRequeue={handleRequeue}
                 onFinalize={handleFinalizeTournament}
                 onUnsavedScoreChange={handleUnsavedScoreChange}
-                onStart={!tournament.startedAt && !tournament.isFinalized ? handleStartTournament : undefined}
+                onStart={canStart ? handleStartTournament : undefined}
                 startDisabled={starting}
               />
             </div>

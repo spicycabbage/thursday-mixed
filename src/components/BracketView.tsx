@@ -31,6 +31,8 @@ interface BracketViewProps {
   onRequeue?: (matchId: number) => void;
   onFinalize?: () => void;
   onUnsavedScoreChange?: (matchId: number, unsaved: boolean) => void;
+  onStart?: () => void;
+  startDisabled?: boolean;
   embedded?: boolean;
 }
 
@@ -431,10 +433,11 @@ function BracketMatchNode({
           {placeTag && (
             <span className={`bracket-node-place is-${highlightTone}`}>{placeTag}</span>
           )}
+          {match?.matchNumber ? (
+            <span className="bracket-node-num">#{match.matchNumber}</span>
+          ) : null}
           {courtLabel ? (
             <span className="bracket-node-court">{courtLabel}</span>
-          ) : match?.matchNumber ? (
-            <span className="bracket-node-num">#{match.matchNumber}</span>
           ) : null}
         </div>
       </div>
@@ -558,6 +561,8 @@ export default function BracketView({
   onRequeue,
   onFinalize,
   onUnsavedScoreChange,
+  onStart,
+  startDisabled = false,
   embedded = false,
 }: BracketViewProps) {
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
@@ -759,6 +764,25 @@ export default function BracketView({
   return (
     <div className={`bracket-view-root ${embedded ? 'is-embedded' : ''}`}>
       <div className="bracket-view-container">
+        {onStart && (
+          <div className="bracket-start-banner">
+            <div className="bracket-start-copy">
+              <span className="bracket-start-title">Ready to start the tournament?</span>
+              <span className="bracket-start-sub">
+                Press Start to begin the tournament clock and track match &amp; break times.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="tournament-start-btn"
+              onClick={onStart}
+              disabled={startDisabled}
+            >
+              {startDisabled ? 'Starting...' : 'Start'}
+            </button>
+          </div>
+        )}
+
         {/* Matrix Grid Section */}
         <div className="bracket-section">
           <div className="bracket-section-header">

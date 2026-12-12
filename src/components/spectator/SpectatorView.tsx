@@ -155,12 +155,16 @@ export default function SpectatorView({
   canEditScores = false,
   onScoreUpdate,
   onUnsavedScoreChange,
+  onStart,
+  startDisabled = false,
 }: {
   tournament: Tournament;
   onViewingPlayingNow?: (viewing: boolean) => void;
   canEditScores?: boolean;
   onScoreUpdate?: (matchId: number, scoreA: number, scoreB: number, isEdit?: boolean) => void;
   onUnsavedScoreChange?: (matchId: number, unsaved: boolean) => void;
+  onStart?: () => void;
+  startDisabled?: boolean;
 }) {
   const [tab, setTab] = useState<SpectatorTab>('playing');
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
@@ -248,6 +252,22 @@ export default function SpectatorView({
               {completed.length}/{sortedMatches.length}
             </span>
           </div>
+          {onStart && !tournamentComplete && (
+            <div className="bracket-start-banner mb-3">
+              <div className="bracket-start-copy">
+                <span className="bracket-start-title">Ready to start?</span>
+                <span className="bracket-start-sub">Begin the tournament clock across all views.</span>
+              </div>
+              <button
+                type="button"
+                className="tournament-start-btn"
+                onClick={onStart}
+                disabled={startDisabled}
+              >
+                {startDisabled ? 'Starting...' : 'Start'}
+              </button>
+            </div>
+          )}
           {tournamentComplete && podium.length > 0 ? (
             <SpectatorChampions
               tournament={tournament}
@@ -341,6 +361,8 @@ export default function SpectatorView({
           canEditScores={canEdit}
           onScoreUpdate={onScoreUpdate}
           onUnsavedScoreChange={canEdit ? onUnsavedScoreChange : undefined}
+          onStart={onStart}
+          startDisabled={startDisabled}
           embedded
         />
       );
