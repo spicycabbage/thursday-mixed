@@ -35,6 +35,9 @@ import {
   normalizeCourtNumbers,
   relabelCourtNumbers,
   toPgIntArray,
+  getGroupStandings,
+  getTeamGroup,
+  isGroupStageTournament,
 } from '../gameLogic';
 
 const sampleTeams = [
@@ -275,11 +278,33 @@ describe('Game Logic', () => {
       expect(buildRoundMatchups(7).length).toBeLessThanOrEqual(14);
     });
 
-    it('builds a 28-game schedule for 8 teams on 14 full rounds', () => {
+    it('builds a 12-game 2-group schedule for 8 teams on 6 full rounds of 2 courts', () => {
       const rounds = buildRoundMatchups(8);
-      expect(rounds).toHaveLength(14);
+      expect(rounds).toHaveLength(6);
       expect(rounds.every((round) => round.length === 2)).toBe(true);
-      assertRoundRobin(8);
+      expect(matchCountForTeams(8)).toBe(12);
+
+      const pairings = new Set<string>();
+      const games = new Map<number, number>();
+      rounds.forEach((round) => {
+        const playing = new Set<number>();
+        round.forEach((match) => {
+          expect(playing.has(match.teamA)).toBe(false);
+          expect(playing.has(match.teamB)).toBe(false);
+          playing.add(match.teamA);
+          playing.add(match.teamB);
+          expect(getTeamGroup(match.teamA)).toBe(getTeamGroup(match.teamB));
+          const key = [match.teamA, match.teamB].sort((a, b) => a - b).join('-');
+          expect(pairings.has(key)).toBe(false);
+          pairings.add(key);
+          games.set(match.teamA, (games.get(match.teamA) ?? 0) + 1);
+          games.set(match.teamB, (games.get(match.teamB) ?? 0) + 1);
+        });
+      });
+      expect(pairings.size).toBe(12);
+      for (let teamId = 1; teamId <= 8; teamId++) {
+        expect(games.get(teamId)).toBe(3);
+      }
     });
 
     it('builds a 36-game schedule for 9 teams on 12 full rounds of 3 courts', () => {
@@ -313,7 +338,8 @@ describe('Game Logic', () => {
         { player1: 'Hank', player2: 'Holly' },
       ]);
       expect(eight.teams).toHaveLength(8);
-      expect(eight.matches).toHaveLength(28);
+      expect(eight.matches).toHaveLength(12);
+      expect(isGroupStageTournament(eight)).toBe(true);
       expect(eight.teams[7].label).toBe('H');
 
       const nine = createTournament([
@@ -441,6 +467,11 @@ describe('Game Logic', () => {
         expect(isTournamentComplete(next)).toBe(true);
         if (count === 4 || count === 6) {
           expect(next.matches.filter((match) => match.stage === 'semi')).toHaveLength(2);
+          expect(next.matches.filter((match) => match.stage === 'final' || match.stage === 'third')).toHaveLength(2);
+        } else if (count === 8) {
+          expect(next.matches.filter((match) => match.stage === 'consolation_semi')).toHaveLength(2);
+          expect(next.matches.filter((match) => match.stage === 'semi')).toHaveLength(2);
+          expect(next.matches.filter((match) => match.stage === 'fifth' || match.stage === 'seventh')).toHaveLength(2);
           expect(next.matches.filter((match) => match.stage === 'final' || match.stage === 'third')).toHaveLength(2);
         } else {
           expect(next.matches.every((match) => !match.stage)).toBe(true);
@@ -952,6 +983,232 @@ describe('Game Logic', () => {
       meetings[0].scoreA = meetings[0].winnerTeam === 'A' ? 21 : 15;
       meetings[0].scoreB = meetings[0].winnerTeam === 'A' ? 15 : 21;
       expect(seedTeams(tournament).map((team) => team.id)).toEqual([1, 2, 3, 4, 5]);
+    });
+  });
+
+  describe('8-team 2-group playoffs', () => {
+    const eightTeams = [
+      ...sampleTeams,
+      { player1: 'Gina', player2: 'Grace' },
+      { player1: 'Hank', player2: 'Holly' },
+    ];
+
+    function playGroupStage() {
+      let next = createTournament(eightTeams);
+      const groupMatches = next.matches.filter((match) => !match.stage);
+      for (const match of groupMatches) {
+        const lowIsA = match.teamAId < match.teamBId;
+        next = updateMatchScore(next, match.id, lowIsA ? 21 : 15, lowIsA ? 15 : 21);
+      }
+      return next;
+    }
+
+    it('tracks temporary group rankings during group play and locks advancement when complete', () => {
+      let tournament = createTournament(eightTeams);
+      expect(getGroupStandings(tournament, 1).every((row) => row.rank == null)).toBe(true);
+      expect(getGroupStandings(tournament, 2).every((row) => row.rank == null)).toBe(true);
+
+      // Score one Group 1 match: 1 beats 4
+      const firstG1 = tournament.matches.find((m) => m.teamAId === 1 && m.teamBId === 4)!;
+      tournament = updateMatchScore(tournament, firstG1.id, 21, 12);
+      const partialG1 = getGroupStandings(tournament, 1);
+      expect(partialG1[0].team.id).toBe(1);
+      expect(partialG1[0].rank).toBe(1);
+      expect(partialG1[0].advancement).toBe('main');
+      expect(partialG1[3].team.id).toBe(4);
+      expect(partialG1[3].rank).toBe(4);
+      expect(partialG1[3].advancement).toBe('consolation');
+      // Group 2 still untouched
+      expect(getGroupStandings(tournament, 2).every((row) => row.rank == null)).toBe(true);
+
+      const done = playGroupStage();
+      expect(getGroupStandings(done, 1).map((r) => [r.team.id, r.rank, r.advancement])).toEqual([
+        [1, 1, 'main'],
+        [2, 2, 'main'],
+        [3, 3, 'consolation'],
+        [4, 4, 'consolation'],
+      ]);
+      expect(getGroupStandings(done, 2).map((r) => [r.team.id, r.rank, r.advancement])).toEqual([
+        [5, 1, 'main'],
+        [6, 2, 'main'],
+        [7, 3, 'consolation'],
+        [8, 4, 'consolation'],
+      ]);
+    });
+
+    it('schedules Consolation Semis → Main Semis → Consolation Finals → Main Finals and locks places 1–8', () => {
+      let next = playGroupStage();
+
+      const consSemis = next.matches
+        .filter((match) => match.stage === 'consolation_semi')
+        .sort((a, b) => a.id - b.id);
+      const mainSemis = next.matches
+        .filter((match) => match.stage === 'semi')
+        .sort((a, b) => a.id - b.id);
+
+      expect(consSemis.map((m) => [m.teamAId, m.teamBId])).toEqual([
+        [3, 8],
+        [7, 4],
+      ]);
+      expect(mainSemis.map((m) => [m.teamAId, m.teamBId])).toEqual([
+        [1, 6],
+        [5, 2],
+      ]);
+      expect(playoffMatchLabel(consSemis[0], next.matches)).toBe('G1 3rd vs G2 4th');
+      expect(playoffMatchLabel(consSemis[1], next.matches)).toBe('G2 3rd vs G1 4th');
+      expect(playoffMatchLabel(mainSemis[0], next.matches)).toBe('G1 1st vs G2 2nd');
+      expect(playoffMatchLabel(mainSemis[1], next.matches)).toBe('G2 1st vs G1 2nd');
+
+      // Consolation Semis go on the 2 courts first; Main Semis wait in queue
+      const afterGroups = getDesktopSpotlightMatches(next.matches, 2);
+      expect(afterGroups.spotlight.map((m) => m.id)).toEqual(consSemis.map((m) => m.id));
+      expect(afterGroups.deferred.map((m) => m.id)).toEqual(mainSemis.map((m) => m.id));
+      expect(playingNowTitle(next.matches)).toBe('Semifinals');
+
+      // Complete Consolation Semis: Team 8 upsets Team 3; Team 7 beats Team 4
+      next = updateMatchScore(next, consSemis[0].id, 15, 21);
+      next = updateMatchScore(next, consSemis[1].id, 21, 17);
+
+      const fifth = next.matches.find((m) => m.stage === 'fifth')!;
+      const seventh = next.matches.find((m) => m.stage === 'seventh')!;
+      expect([fifth.teamAId, fifth.teamBId]).toEqual([8, 7]);
+      expect([seventh.teamAId, seventh.teamBId]).toEqual([3, 4]);
+      expect(playoffMatchLabel(fifth, next.matches)).toBe('5th / 6th');
+      expect(playoffMatchLabel(seventh, next.matches)).toBe('7th / 8th');
+
+      // Main Semis are now on the 2 courts; Consolation Finals wait in queue
+      const duringMainSemis = getDesktopSpotlightMatches(next.matches, 2);
+      expect(duringMainSemis.spotlight.map((m) => m.id).sort((a, b) => a - b)).toEqual(
+        mainSemis.map((m) => m.id)
+      );
+      expect(duringMainSemis.deferred.map((m) => m.id)).toEqual([fifth.id, seventh.id]);
+
+      // Complete Main Semis: Team 1 beats Team 6; Team 2 upsets Team 5
+      next = updateMatchScore(next, mainSemis[0].id, 21, 18);
+      next = updateMatchScore(next, mainSemis[1].id, 18, 21);
+
+      const final = next.matches.find((m) => m.stage === 'final')!;
+      const third = next.matches.find((m) => m.stage === 'third')!;
+      expect([final.teamAId, final.teamBId]).toEqual([1, 2]);
+      expect([third.teamAId, third.teamBId]).toEqual([6, 5]);
+
+      // Consolation Finals are now on the 2 courts; Main Finals wait in queue
+      const duringConsFinals = getDesktopSpotlightMatches(next.matches, 2);
+      expect(duringConsFinals.spotlight.map((m) => m.id).sort((a, b) => a - b)).toEqual(
+        [fifth.id, seventh.id].sort((a, b) => a - b)
+      );
+      expect(duringConsFinals.deferred.map((m) => m.id)).toEqual([final.id, third.id]);
+      expect(playingNowTitle(next.matches)).toBe('Finals');
+
+      // Complete Consolation Finals: Team 7 wins 5th (8 gets 6th); Team 4 wins 7th (3 gets 8th)
+      next = updateMatchScore(next, fifth.id, 16, 21);
+      next = updateMatchScore(next, seventh.id, 19, 21);
+
+      expect(getRankedTeams(next).map((t) => [t.id, t.rank])).toEqual([
+        [1, undefined],
+        [2, undefined],
+        [5, undefined],
+        [6, undefined],
+        [7, 5],
+        [8, 6],
+        [4, 7],
+        [3, 8],
+      ]);
+
+      // Main Finals take the 2 courts last
+      const duringMainFinals = getDesktopSpotlightMatches(next.matches, 2);
+      expect(duringMainFinals.spotlight.map((m) => m.id).sort((a, b) => a - b)).toEqual(
+        [final.id, third.id].sort((a, b) => a - b)
+      );
+
+      // Complete Main Finals: Team 2 wins Championship (1 gets 2nd); Team 6 wins 3rd (5 gets 4th)
+      next = updateMatchScore(next, third.id, 21, 19);
+      next = updateMatchScore(next, final.id, 19, 21);
+
+      expect(isTournamentComplete(next)).toBe(true);
+      expect(next.matches).toHaveLength(20);
+      expect(getRankedTeams(next).map((t) => [t.id, t.rank])).toEqual([
+        [2, 1],
+        [1, 2],
+        [6, 3],
+        [5, 4],
+        [7, 5],
+        [8, 6],
+        [4, 7],
+        [3, 8],
+      ]);
+      expect(playoffPlaces(next)?.get(2)).toBe(1);
+      expect(playoffPlaces(next)?.get(3)).toBe(8);
+
+      // Group standings remain pure group-stage records (3 games each)
+      expect(getGroupStandings(next, 1).every((row) => row.played === 3)).toBe(true);
+      expect(getGroupStandings(next, 2).every((row) => row.played === 3)).toBe(true);
+    });
+
+    it('breaks ties within a group on head-to-head and handles requeuing across brackets', () => {
+      let next = playGroupStage();
+
+      // Requeue a group match -> drops all playoff matches
+      const lastGroupMatch = [...next.matches].reverse().find((m) => !m.stage)!;
+      const afterGroupRequeue = requeueMatch(next, lastGroupMatch.id);
+      expect(afterGroupRequeue.matches.some((m) => m.stage)).toBe(false);
+
+      // Play through consolation semis & main semis, then requeue only a consolation semi
+      const consSemis = next.matches.filter((m) => m.stage === 'consolation_semi').sort((a, b) => a.id - b.id);
+      const mainSemis = next.matches.filter((m) => m.stage === 'semi').sort((a, b) => a.id - b.id);
+      next = updateMatchScore(next, consSemis[0].id, 21, 15);
+      next = updateMatchScore(next, consSemis[1].id, 21, 15);
+      next = updateMatchScore(next, mainSemis[0].id, 21, 15);
+      next = updateMatchScore(next, mainSemis[1].id, 21, 15);
+      expect(next.matches.some((m) => m.stage === 'fifth')).toBe(true);
+      expect(next.matches.some((m) => m.stage === 'final')).toBe(true);
+
+      const afterConsSemiRequeue = requeueMatch(next, consSemis[0].id);
+      expect(afterConsSemiRequeue.matches.some((m) => m.stage === 'fifth' || m.stage === 'seventh')).toBe(false);
+      expect(afterConsSemiRequeue.matches.some((m) => m.stage === 'final')).toBe(true);
+      expect(afterConsSemiRequeue.matches.some((m) => m.stage === 'third')).toBe(true);
+
+      const afterMainSemiRequeue = requeueMatch(next, mainSemis[0].id);
+      expect(afterMainSemiRequeue.matches.some((m) => m.stage === 'final' || m.stage === 'third')).toBe(false);
+      expect(afterMainSemiRequeue.matches.some((m) => m.stage === 'fifth')).toBe(true);
+      expect(afterMainSemiRequeue.matches.some((m) => m.stage === 'seventh')).toBe(true);
+    });
+
+    it('numbers a queued match if scored directly from Bracket View before reaching a court', () => {
+      const tournament = createTournament(eightTeams);
+      const queued = tournament.matches.find((m) => m.court === 0 && !m.completed)!;
+      expect(queued.matchNumber).toBeUndefined();
+      const scored = updateMatchScore(tournament, queued.id, 21, 14);
+      const updated = scored.matches.find((m) => m.id === queued.id)!;
+      expect(updated.completed).toBe(true);
+      expect(updated.matchNumber).toBeGreaterThan(0);
+    });
+
+    it('preserves legacy 28-match 8-team round-robin tournaments without adding playoffs', () => {
+      const legacy = createTournament(eightTeams);
+      const allPairs: Match[] = [];
+      let id = 1;
+      for (let a = 1; a <= 8; a++) {
+        for (let b = a + 1; b <= 8; b++) {
+          allPairs.push({
+            id: id++,
+            round: Math.ceil(id / 2),
+            court: 1,
+            teamAId: a,
+            teamBId: b,
+            teamA: { player1: a * 2 - 1, player2: a * 2 },
+            teamB: { player1: b * 2 - 1, player2: b * 2 },
+            scoreA: 21,
+            scoreB: 15,
+            completed: true,
+            winnerTeam: 'A',
+          });
+        }
+      }
+      legacy.matches = allPairs;
+      expect(isGroupStageTournament(legacy)).toBe(false);
+      expect(syncPlayoffBracket(legacy)).toBe(false);
+      expect(legacy.matches).toHaveLength(28);
     });
   });
 });

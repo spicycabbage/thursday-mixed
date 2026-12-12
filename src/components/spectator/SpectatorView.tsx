@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Tournament,
@@ -14,6 +14,7 @@ import {
   type QueueCard,
   courtCountForTeams,
   getRankedTeams,
+  isGroupStageTournament,
   isSinglesEvent,
   isTournamentComplete,
   playingNowTitle,
@@ -24,14 +25,23 @@ import RestingCourtCard from '@/components/matches/RestingCourtCard';
 import TeamSummaryModal from '@/components/matches/TeamSummaryModal';
 import { CelebrationTrophy } from '@/components/matches/WinnerCelebrationSpotlight';
 import RankTab from '@/components/RankTab';
+import BracketView from '@/components/BracketView';
 import QueueExplainModal from '@/components/matches/QueueExplainModal';
 
-type SpectatorTab = 'playing' | 'queue' | 'completed' | 'ranking';
+type SpectatorTab = 'playing' | 'queue' | 'completed' | 'bracket' | 'ranking';
 
-const TABS: { id: SpectatorTab; label: string }[] = [
+const BASE_TABS: { id: SpectatorTab; label: string }[] = [
   { id: 'playing', label: 'Playing Now' },
   { id: 'queue', label: 'Queue' },
   { id: 'completed', label: 'Completed' },
+  { id: 'ranking', label: 'Ranking' },
+];
+
+const BRACKET_TABS: { id: SpectatorTab; label: string }[] = [
+  { id: 'playing', label: 'Playing Now' },
+  { id: 'queue', label: 'Queue' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'bracket', label: 'Bracket' },
   { id: 'ranking', label: 'Ranking' },
 ];
 
@@ -150,19 +160,31 @@ function SpectatorChampions({
 export default function SpectatorView({
   tournament,
   onViewingPlayingNow,
+  canEditScores = false,
+  onScoreUpdate,
+  onUnsavedScoreChange,
 }: {
   tournament: Tournament;
   onViewingPlayingNow?: (viewing: boolean) => void;
+  canEditScores?: boolean;
+  onScoreUpdate?: (matchId: number, scoreA: number, scoreB: number, isEdit?: boolean) => void;
+  onUnsavedScoreChange?: (matchId: number, unsaved: boolean) => void;
 }) {
   const [tab, setTab] = useState<SpectatorTab>('playing');
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [queueCard, setQueueCard] = useState<QueueCard | null>(null);
+  const [editMatchId, setEditMatchId] = useState<number | null>(null);
+  const canEdit = canEditScores && !tournament.isFinalized;
   const onViewingPlayingNowRef = useRef(onViewingPlayingNow);
   onViewingPlayingNowRef.current = onViewingPlayingNow;
 
+  const showBracket = isGroupStageTournament(tournament);
+  const tabs = showBracket ? BRACKET_TABS : BASE_TABS;
+  const activeTab: SpectatorTab = !showBracket && tab === 'bracket' ? 'playing' : tab;
+
   useEffect(() => {
-    onViewingPlayingNowRef.current?.(tab === 'playing');
-  }, [tab]);
+    onViewingPlayingNowRef.current?.(activeTab === 'playing');
+  }, [activeTab]);
 
   const selectTab = (next: SpectatorTab) => {
     setTab(next);
@@ -202,9 +224,32 @@ export default function SpectatorView({
   );
 
   const noopScore = () => {};
+  const scoreUpdate = onScoreUpdate ?? noopScore;
+
+  const editMatch = useMemo(
+    () => (editMatchId ? tournament.matches.find((match) => match.id === editMatchId) ?? null : null),
+    [editMatchId, tournament.matches]
+  );
+
+  const handleModalScoreUpdate = useCallback(
+    (matchId: number, scoreA: number, scoreB: number, isEdit?: boolean) => {
+      onScoreUpdate?.(matchId, scoreA, scoreB, isEdit);
+      setEditMatchId(null);
+    },
+    [onScoreUpdate]
+  );
+
+  useEffect(() => {
+    if (!editMatchId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEditMatchId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editMatchId]);
 
   let pane: ReactNode;
-  switch (tab) {
+  switch (activeTab) {
     case 'playing':
       pane = (
         <>
@@ -228,8 +273,9 @@ export default function SpectatorView({
                   key={match.id}
                   match={match}
                   tournament={tournament}
-                  onScoreUpdate={noopScore}
-                  readOnly
+                  onScoreUpdate={scoreUpdate}
+                  onUnsavedScoreChange={canEdit ? onUnsavedScoreChange : undefined}
+                  readOnly={!canEdit}
                   labelMode="sequential"
                 />
               ))}
@@ -276,7 +322,7 @@ export default function SpectatorView({
       pane = (
         <>
           <div className="spectator-meta">
-            <span>Final scores</span>
+            <span>{canEdit ? 'Tap a match to edit' : 'Final scores'}</span>
             <span>{completed.length}</span>
           </div>
           {completed.length > 0 ? (
@@ -286,10 +332,11 @@ export default function SpectatorView({
                   key={match.id}
                   match={match}
                   tournament={tournament}
-                  onScoreUpdate={noopScore}
+                  onScoreUpdate={scoreUpdate}
                   variant="mini"
                   roster
                   labelMode="sequential"
+                  onSelect={canEdit ? () => setEditMatchId(match.id) : undefined}
                 />
               ))}
             </div>
@@ -297,6 +344,17 @@ export default function SpectatorView({
             <div className="spectator-empty">No completed matches yet</div>
           )}
         </>
+      );
+      break;
+    case 'bracket':
+      pane = (
+        <BracketView
+          tournament={tournament}
+          canEditScores={canEdit}
+          onScoreUpdate={onScoreUpdate}
+          onUnsavedScoreChange={canEdit ? onUnsavedScoreChange : undefined}
+          embedded
+        />
       );
       break;
     case 'ranking':
@@ -311,7 +369,7 @@ export default function SpectatorView({
       );
       break;
     default: {
-      const unreachable: never = tab;
+      const unreachable: never = activeTab;
       pane = unreachable;
     }
   }
@@ -331,13 +389,16 @@ export default function SpectatorView({
             Home
           </span>
         </div>
-        <nav className="spectator-nav" aria-label="Tournament">
-          {TABS.map((item) => (
+        <nav
+          className={`spectator-nav ${showBracket ? 'spectator-nav-5' : ''}`}
+          aria-label="Tournament"
+        >
+          {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`spectator-tab ${tab === item.id ? 'spectator-tab-active' : ''}`}
-              aria-current={tab === item.id ? 'page' : undefined}
+              className={`spectator-tab ${activeTab === item.id ? 'spectator-tab-active' : ''}`}
+              aria-current={activeTab === item.id ? 'page' : undefined}
               onClick={() => selectTab(item.id)}
             >
               {item.label}
@@ -345,7 +406,7 @@ export default function SpectatorView({
           ))}
         </nav>
       </header>
-      <div className={`spectator-scroll spectator-pane-${tab}`}>
+      <div className={`spectator-scroll spectator-pane-${activeTab}`}>
         <div className="spectator-pane">{pane}</div>
       </div>
       <TeamSummaryModal
@@ -355,6 +416,46 @@ export default function SpectatorView({
       />
       {queueCard && (
         <QueueExplainModal card={queueCard} tournament={tournament} onClose={() => setQueueCard(null)} />
+      )}
+      {editMatch && (
+        <div
+          className="match-edit-modal-backdrop"
+          role="presentation"
+          onClick={() => setEditMatchId(null)}
+        >
+          <div
+            className="match-edit-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="match-edit-modal-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="match-edit-modal-header">
+              <h3 id="match-edit-modal-title" className="match-edit-modal-title">
+                {editMatch.matchNumber ? `Match ${editMatch.matchNumber}` : 'Match'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditMatchId(null)}
+                className="match-edit-modal-close"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <div className="match-edit-modal-body">
+              <MatchCard
+                match={editMatch}
+                tournament={tournament}
+                onScoreUpdate={handleModalScoreUpdate}
+                onUnsavedScoreChange={onUnsavedScoreChange}
+                variant="default"
+                labelMode="sequential"
+                initialEditing
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

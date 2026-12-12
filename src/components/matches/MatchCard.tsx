@@ -36,6 +36,9 @@ function medalPlaces(stage: Match['stage']): readonly MedalPlace[] {
     case 'third':
       return [3];
     case 'semi':
+    case 'consolation_semi':
+    case 'fifth':
+    case 'seventh':
     case undefined:
       return [];
     default: {
@@ -312,7 +315,8 @@ export default function MatchCard({
                 ? `Match ${match.matchNumber}`
                 : ''
               : `Round ${match.round}`;
-          const parts = [number, courtLabel].filter(Boolean);
+          const stageLabel = playoffMatchLabel(match, tournament.matches);
+          const parts = [number, courtLabel, stageLabel].filter(Boolean);
           const medals = medalPlaces(match.stage);
           return (
             <>

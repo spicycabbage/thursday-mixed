@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Tournament, TEAM_LABELS, duplicateNameKeys, getCourtNumbers, isSinglesEvent, normalizeCourtNumbers, normalizeName } from '@/lib/gameLogic';
+import { Tournament, TEAM_LABELS, duplicateNameKeys, getCourtNumbers, getTeamGroup, isGroupStageTournament, isSinglesEvent, normalizeCourtNumbers, normalizeName } from '@/lib/gameLogic';
 import { PencilIcon } from '@heroicons/react/24/outline';
 
 interface PlayerListEditorProps {
@@ -124,11 +124,22 @@ export default function PlayerListEditor({
               {TEAM_LABELS[index]}
             </div>
             <div className="flex-1 min-w-0">
-              {!isDesktop && (
-                <div className="font-bold text-gray-900 text-base mb-1">
-                  {singles ? 'Player' : 'Team'} {TEAM_LABELS[index]}
+              {!isDesktop ? (
+                <div className="flex items-center gap-2 font-bold text-gray-900 text-base mb-1">
+                  <span>
+                    {singles ? 'Player' : 'Team'} {TEAM_LABELS[index]}
+                  </span>
+                  {isGroupStageTournament(tournament) && (
+                    <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                      Group {getTeamGroup(team.id)}
+                    </span>
+                  )}
                 </div>
-              )}
+              ) : isGroupStageTournament(tournament) ? (
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-0.5">
+                  Group {getTeamGroup(team.id)}
+                </div>
+              ) : null}
               {isEditing ? (
                 <div className={isDesktop ? 'player-list-editor-inputs' : 'space-y-2 mt-2'}>
                   <input

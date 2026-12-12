@@ -35,9 +35,10 @@ function entryScheduleLabel(count: TeamCount): string {
       return '6 + playoffs';
     case 6:
       return '15 + playoffs';
+    case 8:
+      return '12 + playoffs';
     case 5:
     case 7:
-    case 8:
     case 9:
       return `${matchCountForTeams(count)} games`;
     default: {
@@ -55,8 +56,9 @@ function entryScheduleDetail(teamCount: TeamCount): string {
       return 'Each matchup twice (20 games), round robin on 2 courts.';
     case 6:
       return '15 round-robin games, then semifinals (1st vs 4th, 2nd vs 3rd) and finals, on 2 courts.';
-    case 7:
     case 8:
+      return '2 groups of 4 (12 group games), then Main Bracket (1st–4th) and Consolation Bracket (5th–8th), on 2 courts.';
+    case 7:
     case 9:
       return `${matchCountForTeams(teamCount)} games, round robin on ${courtCountForTeams(teamCount)} courts.`;
     default: {
@@ -446,6 +448,11 @@ export default function CreateTournamentPage() {
                   <span className="registration-team-label font-semibold text-gray-700">
                     {singles ? 'Player' : 'Team'} {TEAM_LABELS[teamIndex]}
                   </span>
+                  {teamCount === 8 && (
+                    <span className="ml-auto text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                      Group {teamIndex < 4 ? 1 : 2}
+                    </span>
+                  )}
                 </div>
                 <div className="registration-team-fields">
                   {(singles ? ([0] as const) : ([0, 1] as const)).map((slot) => (

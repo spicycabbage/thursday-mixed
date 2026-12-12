@@ -8,6 +8,7 @@ import {
   getTournamentChromeServerSnapshot,
   getTournamentChromeSnapshot,
   runTournamentEdit,
+  runTournamentViewMode,
   subscribeTournamentChrome,
 } from '@/lib/tournamentChrome';
 
@@ -43,6 +44,8 @@ export default function TournamentHeader() {
   const eventType = meta?.eventType ?? listed?.eventType ?? 'XD';
   const date = meta?.date || listed?.date || '';
   const editTitle = meta?.editTitle ?? 'Edit players';
+  const hasBracketView = !!meta?.hasBracketView;
+  const viewMode = meta?.viewMode ?? 'match';
 
   return (
     <div className="shrink-0 border-b border-gray-300">
@@ -54,6 +57,28 @@ export default function TournamentHeader() {
               {date ? formatDate(date) : '\u00a0'}
             </div>
             <div className="tournament-header-actions">
+              {hasBracketView && (
+                <div className="tournament-view-toggle hidden md:inline-flex" role="tablist" aria-label="Tournament view">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'match'}
+                    onClick={() => runTournamentViewMode('match')}
+                    className={`tournament-view-toggle-btn ${viewMode === 'match' ? 'is-active' : ''}`}
+                  >
+                    Match View
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'bracket'}
+                    onClick={() => runTournamentViewMode('bracket')}
+                    className={`tournament-view-toggle-btn ${viewMode === 'bracket' ? 'is-active' : ''}`}
+                  >
+                    Bracket View
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={runTournamentEdit}

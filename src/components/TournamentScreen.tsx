@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Tournament, updateMatchScore, requeueMatch, startTournament, isTournamentComplete, getTournamentRoundCount, getTeamLabel, playoffMatchLabel, eventTabTitle } from '@/lib/gameLogic';
+import { Tournament, updateMatchScore, requeueMatch, startTournament, isGroupStageTournament, isTournamentComplete, getTournamentRoundCount, getTeamLabel, playoffMatchLabel, eventTabTitle } from '@/lib/gameLogic';
 import { subscribeLiveTournament } from '@/lib/liveUpdates';
 import { forgetOpenTournament, readCachedTournament, writeCachedTournament } from '@/lib/tournamentCache';
 import { canApplyRemoteTournament, shouldReturnHomeOnFinalize, TOURNAMENT_LIVE_REFRESH_MS, TOURNAMENT_REFRESH_MS } from '@/lib/tournamentSync';
@@ -12,8 +12,14 @@ import PlayersTab from '@/components/PlayersTab';
 import PlayerListEditor from '@/components/PlayerListEditor';
 import MatchesTab from '@/components/MatchesTab';
 import RankTab from '@/components/RankTab';
+import BracketView from '@/components/BracketView';
 import SpectatorView from '@/components/spectator/SpectatorView';
-import { publishTournamentChrome, setTournamentEditHandler } from '@/lib/tournamentChrome';
+import {
+  publishTournamentChrome,
+  setTournamentEditHandler,
+  setTournamentViewModeHandler,
+  type TournamentViewMode,
+} from '@/lib/tournamentChrome';
 import { useTabletLayout } from '@/lib/useTabletLayout';
 
 type TabType = 'players' | 'matches' | 'rank';
@@ -44,6 +50,7 @@ export default function TournamentScreen({
   const [loading, setLoading] = useState(!initialTournament);
   const [toast, setToast] = useState<string | null>(null);
   const [showPlayersModal, setShowPlayersModal] = useState(false);
+  const [viewMode, setViewMode] = useState<TournamentViewMode>('match');
   const [isAdmin, setIsAdmin] = useState(false);
   const [starting, setStarting] = useState(false);
   const tabletLayout = useTabletLayout();
@@ -54,6 +61,7 @@ export default function TournamentScreen({
     setLoading(!initialTournament);
     setActiveTab(initialTournament && isTournamentComplete(initialTournament) ? 'rank' : 'matches');
     setShowPlayersModal(false);
+    setViewMode('match');
   }
   const latestTournamentRef = useRef<Tournament | null>(null);
   const pendingWritesRef = useRef(0);
@@ -96,6 +104,7 @@ export default function TournamentScreen({
   useEffect(() => {
     if (!tournament) return;
     const isPlayersEditable = !tournament.matches.some((match) => match.completed);
+    const hasBracketView = isGroupStageTournament(tournament);
     const editTitle = tournament.isFinalized
       ? 'Tournament finalized'
       : !isPlayersEditable
@@ -107,10 +116,16 @@ export default function TournamentScreen({
       eventType: tournament.eventType ?? 'XD',
       date: tournament.date,
       editTitle,
+      hasBracketView,
+      viewMode: hasBracketView ? viewMode : 'match',
     });
     setTournamentEditHandler(() => setShowPlayersModal(true));
-    return () => setTournamentEditHandler(null);
-  }, [tournament]);
+    setTournamentViewModeHandler(setViewMode);
+    return () => {
+      setTournamentEditHandler(null);
+      setTournamentViewModeHandler(null);
+    };
+  }, [tournament, viewMode]);
 
   const applyRemoteTournament = (serverTournament: Tournament) => {
     if (maybeLeaveRef.current(!!serverTournament.isFinalized)) return;
@@ -286,7 +301,7 @@ export default function TournamentScreen({
   }, [id, initialTournament]);
 
   const handleScoreUpdate = async (matchId: number, scoreA: number, scoreB: number, isEdit: boolean = false) => {
-    if (!tournament || !tabletLayout) return;
+    if (!tournament) return;
 
     if (tournament.isFinalized) return; // guard: no updates after finalize
     beginWrite();
@@ -515,6 +530,9 @@ export default function TournamentScreen({
         <div className="tournament-shell">
           <SpectatorView
             tournament={tournament}
+            canEditScores={isAdmin}
+            onScoreUpdate={handleScoreUpdate}
+            onUnsavedScoreChange={handleUnsavedScoreChange}
             onViewingPlayingNow={(viewing) => {
               spectatorPlayingRef.current = viewing;
             }}
@@ -529,8 +547,21 @@ export default function TournamentScreen({
     );
   }
 
+  const hasBracketView = isGroupStageTournament(tournament);
+  const effectiveViewMode: TournamentViewMode = hasBracketView ? viewMode : 'match';
+
   return (
     <>
+      {effectiveViewMode === 'bracket' ? (
+        <BracketView
+          tournament={tournament}
+          canEditScores
+          onScoreUpdate={handleScoreUpdate}
+          onRequeue={handleRequeue}
+          onFinalize={handleFinalizeTournament}
+          onUnsavedScoreChange={handleUnsavedScoreChange}
+        />
+      ) : (
         <div className="tournament-tab-scroll">
           <div className="tournament-tab-stack">
             <div
@@ -574,6 +605,7 @@ export default function TournamentScreen({
             </div>
           </div>
         </div>
+      )}
 
       {showPlayersModal && (
         <div
