@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useState, useCallback, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { Tournament, Match, validateScore, getTeamLabel, formatCourtLabel, formatSideNames, playoffMatchLabel } from '@/lib/gameLogic';
 import { formatMatchWindow } from '@/lib/matchClock';
 import { hasUnsavedScoreInput } from '@/lib/tournamentSync';
@@ -46,6 +46,56 @@ function medalPlaces(stage: Match['stage']): readonly MedalPlace[] {
       return unexpected;
     }
   }
+}
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+function FitSingleLine({
+  text,
+  className,
+  minPx = 9,
+}: {
+  text: string;
+  className?: string;
+  minPx?: number;
+}) {
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+
+  useIsomorphicLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const inner = textRef.current;
+    if (!wrap || !inner) return;
+
+    const fit = () => {
+      inner.style.fontSize = '';
+      const available = wrap.clientWidth;
+      const needed = inner.scrollWidth;
+      if (available <= 0 || needed <= available) return;
+      const basePx = parseFloat(window.getComputedStyle(inner).fontSize);
+      if (!Number.isFinite(basePx) || basePx <= 0) return;
+      let nextPx = Math.max(minPx, Math.floor(((basePx * available) / needed) * 10) / 10);
+      inner.style.fontSize = `${nextPx}px`;
+      if (inner.scrollWidth > available && nextPx > minPx) {
+        nextPx = Math.max(minPx, Math.floor((nextPx - 0.5) * 10) / 10);
+        inner.style.fontSize = `${nextPx}px`;
+      }
+    };
+
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => fit());
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [text, minPx]);
+
+  return (
+    <span ref={wrapRef} className={`match-fit-line-wrap ${className ?? ''}`.trim()}>
+      <span ref={textRef} className="match-fit-line-text">
+        {text}
+      </span>
+    </span>
+  );
 }
 
 interface MatchCardProps {
@@ -179,13 +229,13 @@ export default function MatchCard({
         {(matchLabel || timeLabel) && (
           <div className="match-mini-top">
             {matchLabel ? (
-              <span
+              <FitSingleLine
+                text={matchLabel}
+                minPx={8.5}
                 className={`match-mini-round${queueLabel ? ' match-mini-queue-label' : ''}${
                   queueLabel?.startsWith('Tentative') ? ' is-tentative' : ''
                 }`}
-              >
-                {matchLabel}
-              </span>
+              />
             ) : (
               <span />
             )}
@@ -325,7 +375,7 @@ export default function MatchCard({
           const medals = medalPlaces(match.stage);
           return (
             <>
-              {parts.length > 0 ? <span>{parts.join(' · ')}</span> : null}
+              {parts.length > 0 ? <FitSingleLine text={parts.join(' · ')} minPx={11} /> : null}
               {medals.length > 0 ? (
                 <span className="match-caption-aside">
                   <span className="match-caption-medals">
