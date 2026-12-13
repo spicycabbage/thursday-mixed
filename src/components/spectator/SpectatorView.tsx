@@ -170,7 +170,9 @@ export default function SpectatorView({
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [queueCard, setQueueCard] = useState<QueueCard | null>(null);
   const [editMatchId, setEditMatchId] = useState<number | null>(null);
-  const canEdit = canEditScores && !tournament.isFinalized;
+  const awaitingStart =
+    !!onStart || (canEditScores && !tournament.startedAt && !tournament.isFinalized);
+  const canEdit = canEditScores && !tournament.isFinalized && !awaitingStart;
   const onViewingPlayingNowRef = useRef(onViewingPlayingNow);
   onViewingPlayingNowRef.current = onViewingPlayingNow;
 
@@ -252,22 +254,6 @@ export default function SpectatorView({
               {completed.length}/{sortedMatches.length}
             </span>
           </div>
-          {onStart && !tournamentComplete && (
-            <div className="bracket-start-banner mb-3">
-              <div className="bracket-start-copy">
-                <span className="bracket-start-title">Ready to start?</span>
-                <span className="bracket-start-sub">Begin the tournament clock across all views.</span>
-              </div>
-              <button
-                type="button"
-                className="tournament-start-btn"
-                onClick={onStart}
-                disabled={startDisabled}
-              >
-                {startDisabled ? 'Starting...' : 'Start'}
-              </button>
-            </div>
-          )}
           {tournamentComplete && podium.length > 0 ? (
             <SpectatorChampions
               tournament={tournament}
@@ -361,8 +347,6 @@ export default function SpectatorView({
           canEditScores={canEdit}
           onScoreUpdate={onScoreUpdate}
           onUnsavedScoreChange={canEdit ? onUnsavedScoreChange : undefined}
-          onStart={onStart}
-          startDisabled={startDisabled}
           embedded
         />
       );
@@ -383,6 +367,9 @@ export default function SpectatorView({
       pane = unreachable;
     }
   }
+
+  const showStartOverlay =
+    !!onStart && !tournamentComplete && (tab === 'playing' || tab === 'bracket');
 
   return (
     <div className="spectator-shell">
@@ -413,8 +400,27 @@ export default function SpectatorView({
           ))}
         </nav>
       </header>
-      <div className={`spectator-scroll spectator-pane-${tab}`}>
-        <div className="spectator-pane">{pane}</div>
+      <div className="spectator-body">
+        {showStartOverlay && (
+          <div className="playing-now-start">
+            <button
+              type="button"
+              className="tournament-start-btn"
+              onClick={onStart}
+              disabled={startDisabled}
+            >
+              {startDisabled ? 'Starting...' : 'Start'}
+            </button>
+          </div>
+        )}
+        <div
+          className={`spectator-scroll spectator-pane-${tab}${
+            showStartOverlay ? ' is-awaiting-start' : ''
+          }`}
+          aria-hidden={showStartOverlay ? true : undefined}
+        >
+          <div className="spectator-pane">{pane}</div>
+        </div>
       </div>
       <TeamSummaryModal
         tournament={tournament}

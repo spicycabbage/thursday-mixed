@@ -71,6 +71,7 @@ function PoolMatrixCard({
   poolMatches,
   standings,
   canEdit,
+  interactionLocked = false,
   onSelectMatch,
   onSelectTeam,
 }: {
@@ -81,6 +82,7 @@ function PoolMatrixCard({
   poolMatches: Match[];
   standings: PoolStandingRow[];
   canEdit: boolean;
+  interactionLocked?: boolean;
   onSelectMatch: (matchId: number) => void;
   onSelectTeam: (teamId: number) => void;
 }) {
@@ -208,6 +210,8 @@ function PoolMatrixCard({
                       type="button"
                       className="bracket-matrix-team-btn"
                       onClick={() => onSelectTeam(rowTeam.id)}
+                      disabled={interactionLocked}
+                      tabIndex={interactionLocked ? -1 : undefined}
                     >
                       <span className="bracket-team-badge">{rowTeam.label}</span>
                       <span className="bracket-matrix-team-names">{names}</span>
@@ -483,9 +487,11 @@ function BracketMatchNode({
 
 function RoundRobinPodiumSection({
   tournament,
+  interactionLocked = false,
   onSelectTeam,
 }: {
   tournament: Tournament;
+  interactionLocked?: boolean;
   onSelectTeam: (teamId: number) => void;
 }) {
   const complete = isTournamentComplete(tournament);
@@ -516,6 +522,8 @@ function RoundRobinPodiumSection({
               key={team.id}
               type="button"
               onClick={() => onSelectTeam(team.id)}
+              disabled={interactionLocked}
+              tabIndex={interactionLocked ? -1 : undefined}
               className={`bracket-podium-card is-place-${Math.min(displayRank, 3)}`}
             >
               <div className="bracket-podium-top">
@@ -568,7 +576,32 @@ export default function BracketView({
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [modalMatchId, setModalMatchId] = useState<number | null>(null);
 
-  const canEdit = canEditScores && !tournament.isFinalized && !!onScoreUpdate;
+  const awaitingStart =
+    !!onStart || (canEditScores && !tournament.startedAt && !tournament.isFinalized);
+  const canEdit = canEditScores && !tournament.isFinalized && !awaitingStart && !!onScoreUpdate;
+  const interactionLocked = !!onStart;
+
+  const handleSelectMatch = useCallback(
+    (matchId: number) => {
+      if (!canEdit) return;
+      setModalMatchId(matchId);
+    },
+    [canEdit]
+  );
+
+  const handleSelectTeam = useCallback(
+    (teamId: number) => {
+      if (interactionLocked) return;
+      setSelectedTeamId(teamId);
+    },
+    [interactionLocked]
+  );
+
+  useEffect(() => {
+    if (!awaitingStart) return;
+    setModalMatchId(null);
+    if (interactionLocked) setSelectedTeamId(null);
+  }, [awaitingStart, interactionLocked]);
   const singles = isSinglesEvent(tournament.eventType);
   const entryLabel = singles ? 'Players' : 'Teams';
   const teamCount = tournament.teams.length;
@@ -762,29 +795,28 @@ export default function BracketView({
           : `Each pair plays once (${singlePoolMatches.length} games total).`;
 
   return (
-    <div className={`bracket-view-root ${embedded ? 'is-embedded' : ''}`}>
-      <div className="bracket-view-container">
-        {onStart && (
-          <div className="bracket-start-banner">
-            <div className="bracket-start-copy">
-              <span className="bracket-start-title">Ready to start the tournament?</span>
-              <span className="bracket-start-sub">
-                Press Start to begin the tournament clock and track match &amp; break times.
-              </span>
-            </div>
-            <button
-              type="button"
-              className="tournament-start-btn"
-              onClick={onStart}
-              disabled={startDisabled}
-            >
-              {startDisabled ? 'Starting...' : 'Start'}
-            </button>
-          </div>
-        )}
+    <div
+      className={`bracket-view-root ${embedded ? 'is-embedded' : ''} ${
+        onStart ? 'is-awaiting-start' : ''
+      }`.trim()}
+    >
+      {onStart && (
+        <div className="playing-now-start">
+          <button
+            type="button"
+            className="tournament-start-btn"
+            onClick={onStart}
+            disabled={startDisabled}
+          >
+            {startDisabled ? 'Starting...' : 'Start'}
+          </button>
+        </div>
+      )}
 
-        {/* Matrix Grid Section */}
-        <div className="bracket-section">
+      <div className="bracket-view-scroll" aria-hidden={onStart ? true : undefined}>
+        <div className="bracket-view-container">
+          {/* Matrix Grid Section */}
+          <div className="bracket-section">
           <div className="bracket-section-header">
             <div>
               <h2 className="bracket-section-title">{matrixSectionTitle}</h2>
@@ -808,8 +840,9 @@ export default function BracketView({
                   poolMatches={g1Matches}
                   standings={g1Standings}
                   canEdit={canEdit}
-                  onSelectMatch={setModalMatchId}
-                  onSelectTeam={setSelectedTeamId}
+                  interactionLocked={interactionLocked}
+                  onSelectMatch={handleSelectMatch}
+                  onSelectTeam={handleSelectTeam}
                 />
                 <PoolMatrixCard
                   tournament={tournament}
@@ -819,8 +852,9 @@ export default function BracketView({
                   poolMatches={g2Matches}
                   standings={g2Standings}
                   canEdit={canEdit}
-                  onSelectMatch={setModalMatchId}
-                  onSelectTeam={setSelectedTeamId}
+                  interactionLocked={interactionLocked}
+                  onSelectMatch={handleSelectMatch}
+                  onSelectTeam={handleSelectTeam}
                 />
               </div>
 
@@ -845,8 +879,9 @@ export default function BracketView({
                 poolMatches={singlePoolMatches}
                 standings={singlePoolStandings}
                 canEdit={canEdit}
-                onSelectMatch={setModalMatchId}
-                onSelectTeam={setSelectedTeamId}
+                interactionLocked={interactionLocked}
+                onSelectMatch={handleSelectMatch}
+                onSelectTeam={handleSelectTeam}
               />
 
               {hasSinglePoolKnockout && (
@@ -901,7 +936,7 @@ export default function BracketView({
                         seedTagB="G2 #2"
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="main"
                       />
                     </div>
@@ -915,7 +950,7 @@ export default function BracketView({
                         seedTagB="G1 #2"
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="main"
                       />
                     </div>
@@ -930,7 +965,7 @@ export default function BracketView({
                         slotB={resolveSemiOutcome(mainSemis[1], 'winner', 'Winner Semifinal 2')}
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="main"
                       />
                     </div>
@@ -947,7 +982,7 @@ export default function BracketView({
                         slotB={resolveSemiOutcome(mainSemis[1], 'loser', 'Loser Semifinal 2')}
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="main"
                       />
                     </div>
@@ -976,7 +1011,7 @@ export default function BracketView({
                         seedTagB="G2 #4"
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="consolation"
                       />
                     </div>
@@ -990,7 +1025,7 @@ export default function BracketView({
                         seedTagB="G1 #4"
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="consolation"
                       />
                     </div>
@@ -1005,7 +1040,7 @@ export default function BracketView({
                         slotB={resolveSemiOutcome(consSemis[1], 'winner', 'Winner Cons. Semi 2')}
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="consolation"
                       />
                     </div>
@@ -1022,7 +1057,7 @@ export default function BracketView({
                         slotB={resolveSemiOutcome(consSemis[1], 'loser', 'Loser Cons. Semi 2')}
                         tournament={tournament}
                         canEdit={canEdit}
-                        onSelectMatch={setModalMatchId}
+                        onSelectMatch={handleSelectMatch}
                         highlightTone="consolation"
                       />
                     </div>
@@ -1062,7 +1097,7 @@ export default function BracketView({
                       seedTagB="Seed #4"
                       tournament={tournament}
                       canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
+                      onSelectMatch={handleSelectMatch}
                       highlightTone="main"
                     />
                   </div>
@@ -1076,7 +1111,7 @@ export default function BracketView({
                       seedTagB="Seed #3"
                       tournament={tournament}
                       canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
+                      onSelectMatch={handleSelectMatch}
                       highlightTone="main"
                     />
                   </div>
@@ -1091,7 +1126,7 @@ export default function BracketView({
                       slotB={resolveSemiOutcome(mainSemis[1], 'winner', 'Winner Semifinal 2')}
                       tournament={tournament}
                       canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
+                      onSelectMatch={handleSelectMatch}
                       highlightTone="main"
                     />
                   </div>
@@ -1108,7 +1143,7 @@ export default function BracketView({
                       slotB={resolveSemiOutcome(mainSemis[1], 'loser', 'Loser Semifinal 2')}
                       tournament={tournament}
                       canEdit={canEdit}
-                      onSelectMatch={setModalMatchId}
+                      onSelectMatch={handleSelectMatch}
                       highlightTone="main"
                     />
                   </div>
@@ -1117,33 +1152,35 @@ export default function BracketView({
             </section>
           </div>
         ) : (
-          <RoundRobinPodiumSection
-            tournament={tournament}
-            onSelectTeam={setSelectedTeamId}
-          />
-        )}
+            <RoundRobinPodiumSection
+              tournament={tournament}
+              interactionLocked={interactionLocked}
+              onSelectTeam={handleSelectTeam}
+            />
+          )}
 
-        {!embedded && (showFinalize || tournament.isFinalized) && (
-          <div className="bracket-footer-actions">
-            {showFinalize && (
-              <button
-                type="button"
-                onClick={onFinalize}
-                className="team-standings-finalize-btn !mt-0 max-w-xs"
-              >
-                Finalize Tournament
-              </button>
-            )}
-            {tournament.isFinalized && (
-              <p className="team-standings-finalized-label !mt-0 max-w-xs">
-                Tournament finalized
-              </p>
-            )}
-            <Link href="/" className="team-standings-home-link !mt-0 max-w-xs">
-              Return to Home
-            </Link>
-          </div>
-        )}
+          {!embedded && (showFinalize || tournament.isFinalized) && (
+            <div className="bracket-footer-actions">
+              {showFinalize && (
+                <button
+                  type="button"
+                  onClick={onFinalize}
+                  className="team-standings-finalize-btn !mt-0 max-w-xs"
+                >
+                  Finalize Tournament
+                </button>
+              )}
+              {tournament.isFinalized && (
+                <p className="team-standings-finalized-label !mt-0 max-w-xs">
+                  Tournament finalized
+                </p>
+              )}
+              <Link href="/" className="team-standings-home-link !mt-0 max-w-xs">
+                Return to Home
+              </Link>
+            </div>
+          )}
+        </div>
       </div>
 
       <TeamSummaryModal
@@ -1152,7 +1189,7 @@ export default function BracketView({
         onClose={() => setSelectedTeamId(null)}
       />
 
-      {modalMatch && onScoreUpdate && (
+      {modalMatch && canEdit && (
         <div
           className="match-edit-modal-backdrop"
           role="presentation"

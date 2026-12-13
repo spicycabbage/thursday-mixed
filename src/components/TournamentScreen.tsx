@@ -307,7 +307,7 @@ export default function TournamentScreen({
   const handleScoreUpdate = async (matchId: number, scoreA: number, scoreB: number, isEdit: boolean = false) => {
     if (!tournament) return;
 
-    if (tournament.isFinalized) return; // guard: no updates after finalize
+    if (tournament.isFinalized || !tournament.startedAt) return; // guard: no updates before Start or after finalize
     beginWrite();
     const updatedTournament = updateMatchScore(tournament, matchId, scoreA, scoreB, isEdit);
     
@@ -370,7 +370,7 @@ export default function TournamentScreen({
   };
 
   const handleRequeue = async (matchId: number) => {
-    if (!tournament || !tabletLayout || tournament.isFinalized) return;
+    if (!tournament || !tabletLayout || tournament.isFinalized || !tournament.startedAt) return;
 
     const previous = tournament;
     const updatedTournament = requeueMatch(tournament, matchId);

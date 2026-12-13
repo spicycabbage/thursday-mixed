@@ -1437,22 +1437,6 @@ input[type="number"]::-webkit-inner-spin-button {
     padding: 0.75rem 1rem 1rem;
   }
 
-  .playing-now-start {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(15, 23, 42, 0.45);
-  }
-
-  .playing-now-start .tournament-start-btn {
-    font-size: 1.75rem;
-    padding: 1rem 3rem;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
-  }
-
   .matches-desktop-header {
     position: relative;
     display: flex;
@@ -2900,6 +2884,15 @@ input[type="number"]::-webkit-inner-spin-button {
   border-bottom-color: #2563eb;
 }
 
+.spectator-body {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .spectator-scroll {
   flex: 1 1 0%;
   min-height: 0;
@@ -2907,6 +2900,12 @@ input[type="number"]::-webkit-inner-spin-button {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+.spectator-scroll.is-awaiting-start {
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
 }
 
 .spectator-pane-playing,
@@ -3767,36 +3766,20 @@ button.rank-entry-button {
   cursor: default;
 }
 
-.bracket-start-banner {
+.playing-now-start {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1rem;
-  padding: 0.9rem 1.15rem;
-  border-radius: 0.75rem;
-  background: #0f172a;
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.45);
 }
 
-.bracket-start-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
-.bracket-start-title {
-  font-size: 0.95rem;
-  font-weight: 800;
-  color: #ffffff;
-}
-
-.bracket-start-sub {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #cbd5e1;
+.playing-now-start .tournament-start-btn {
+  font-size: 1.75rem;
+  padding: 1rem 3rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
 
 /* Header Match View / Bracket View toggle */
@@ -3837,18 +3820,39 @@ button.rank-entry-button {
 
 /* Bracket View (2 Groups of 4 Matrix Grids + Main & Consolation Playoff Brackets) */
 .bracket-view-root {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f1f5f9;
+}
+
+.bracket-view-scroll {
   flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  background: #f1f5f9;
   padding: 1.25rem 1.5rem 2.5rem;
+}
+
+.bracket-view-root.is-awaiting-start .bracket-view-scroll {
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
 }
 
 .bracket-view-root.is-embedded {
   flex: none;
+  display: block;
   overflow: visible;
   background: transparent;
+}
+
+.bracket-view-root.is-embedded .bracket-view-scroll {
+  flex: none;
+  overflow: visible;
   padding: 0;
 }
 

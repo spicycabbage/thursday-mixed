@@ -94,6 +94,7 @@ export default function MatchesTab({ tournament, onScoreUpdate, onRequeue, onFin
                 tournament={tournament}
                 onScoreUpdate={onScoreUpdate}
                 onUnsavedScoreChange={onUnsavedScoreChange}
+                readOnly={!!onStart}
               />
             ))}
           </div>

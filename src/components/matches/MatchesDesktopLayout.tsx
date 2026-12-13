@@ -175,6 +175,7 @@ export default function MatchesDesktopLayout({
                     onScoreUpdate={onScoreUpdate}
                     variant="spotlight"
                     labelMode="sequential"
+                    readOnly={!!onStart}
                   />
                 ))}
                 {openCourts.map((court) => (
@@ -231,7 +232,7 @@ export default function MatchesDesktopLayout({
                       variant="mini"
                       roster
                       labelMode="sequential"
-                      onSelect={() => setModalMatchId(match.id)}
+                      onSelect={onStart ? undefined : () => setModalMatchId(match.id)}
                     />
                   </div>
                 ))}
